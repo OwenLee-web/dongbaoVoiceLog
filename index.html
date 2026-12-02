@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VoiceLog 東寶牧場</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font: 16px system-ui, -apple-system, sans-serif; background: #0b0f19; color: #d1d5db; margin: 0; }
+    main { max-width: 760px; margin: auto; padding: 16px; }
+    h1 { margin: 0 0 8px; font-size: 20px; color: #9ca3af; }
+    button { font: inherit; padding: 12px 16px; border: 0; border-radius: 8px; background: #1e293b; color: #e2e8f0; cursor: pointer; }
+    button:disabled { opacity: .35; cursor: not-allowed; }
+    #send { background: #14532d; }
+    #cfgBtn { background: #334155; font-size: 14px; padding: 8px 12px; }
+    textarea { width: 100%; min-height: 42vh; background: #111827; color: #e5e7eb; border: 1px solid #374151; border-radius: 8px; padding: 12px; font: inherit; resize: vertical; margin-top: 6px; }
+    input { width: 100%; background: #111827; color: #e5e7eb; border: 1px solid #374151; border-radius: 6px; padding: 10px; font: inherit; margin: 4px 0 10px; }
+    nav { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+    #status { white-space: pre-wrap; color: #eab308; font-size: 15px; min-height: 1.4em; }
+    small { color: #818cf8; display: block; margin-top: 4px; }
+    #clock { font-size: 28px; font-variant-numeric: tabular-nums; color: #9ca3af; margin: 4px 0; }
+    #cfgBox { background: #161e2e; border: 1px solid #334155; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+    .hidden { display: none; }
+    pre { white-space: pre-wrap; word-break: break-all; font-size: 13px; background: #111827; padding: 10px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+<main>
+  <div style="display:flex;justify-content:space-between;align-items:center;">
+    <h1>VoiceLog</h1>
+    <button id="cfgBtn" type="button">連線設定</button>
+  </div>
+
+  <div id="cfgBox" class="hidden">
+    <label for="gasUrl">GAS Web App 網址（/exec 結尾）</label>
+    <input id="gasUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+    <label for="apiToken">存取金鑰（API_TOKEN）</label>
+    <input id="apiToken" type="password" placeholder="請輸入 GAS 設定的 API_TOKEN">
+    <button id="saveCfg" type="button">儲存連線設定</button>
+  </div>
+
+  <div id="status">初始化中</div>
+  <div id="clock">00:00:00</div>
+
+  <nav>
+    <button id="start" disabled>開始錄音</button>
+    <button id="stop" disabled>停止錄音</button>
+    <button id="check">檢查設定</button>
+  </nav>
+
+  <label for="notes">暫存工作紀錄（可直接修改）</label>
+  <textarea id="notes" disabled></textarea>
+  <small id="pending"></small>
+
+  <nav>
+    <button id="send" disabled>確認送出至試算表</button>
+  </nav>
+
+  <pre id="result" role="status"></pre>
+</main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+
+function getCfg() {
+  return {
+    url: (localStorage.getItem('vl_gas_url') || '').trim(),
+    token: (localStorage.getItem('vl_api_token') || '').trim()
+  };
+}
+
+async function rpc(action, payload = {}) {
+  const { url, token } = getCfg();
+  if (!url || !token) {
+    $('cfgBox').classList.remove('hidden');
+    throw Error('請先設定 GAS 網址與存取金鑰');
+  }
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action, token, payload })
+  });
+  if (!res.ok) throw Error('HTTP 連線錯誤 ' + res.status);
+  const json = await res.json();
+  if (!json.ok) throw Error(json.error || '後端執行錯誤');
+  return json.data;
+}
+
+let db, state = { notes: '', raw: [], asked: [], batch: null }, running = false, recognition = null, stream = null, wake = null, audio = null, healthy = false, started = 0, lastSound = 0, lastClean = 0, cleaning = false, asking = false, speaking = false, restart = null, saveChain = Promise.resolve(), sending = false;
+
+function status(t) { $('status').textContent = t; }
+
+function save() {
+  const snapshot = JSON.parse(JSON.stringify(state));
+  saveChain = saveChain.catch(() => {}).then(() => new Promise((ok, no) => {
+    const tx = db.transaction('data', 'readwrite');
+    tx.objectStore('data').put(snapshot, 'current');
+    tx.oncomplete = ok;
+    tx.onerror = () => no(tx.error);
+    tx.onabort = () => no(tx.error);
+  }));
+  saveChain.catch(e => status('暫存失敗：' + e.message));
+  return saveChain;
+}
+
+function refresh() {
+  $('pending').textContent = '待整理片段：' + state.raw.length;
+  $('send').disabled = running || cleaning || sending || !!state.raw.length || (!state.notes.trim() && !state.batch);
+  $('start').disabled = running || sending || !!state.batch;
+  $('stop').disabled = !running;
+  $('notes').disabled = sending || !!state.batch;
+}
+
+function openDB() {
+  return new Promise((ok, no) => {
+    const q = indexedDB.open('VoiceLog', 1);
+    q.onupgradeneeded = () => q.result.createObjectStore('data');
+    q.onerror = () => no(q.error);
+    q.onsuccess = () => {
+      db = q.result;
+      const r = db.transaction('data').objectStore('data').get('current');
+      r.onsuccess = () => { if (r.result) state = r.result; ok(); };
+      r.onerror = () => no(r.error);
+    };
+  });
+}
+
+function beep(bad = false) {
+  if (!audio || audio.state !== 'running') return;
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+  o.frequency.value = bad ? 320 : 880;
+  g.gain.setValueAtTime(.0001, t);
+  g.gain.exponentialRampToValueAtTime(bad ? .09 : .025, t + .015);
+  g.gain.exponentialRampToValueAtTime(.0001, t + .16);
+  o.connect(g);
+  g.connect(audio.destination);
+  o.start(t);
+  o.stop(t + .17);
+}
+
+function alarm(t) { healthy = false; status(t); beep(true); }
+
+async function holdWake() {
+  try {
+    if (navigator.wakeLock && running) wake = await navigator.wakeLock.request('screen');
+  } catch (e) {
+    status('無法保持螢幕喚醒，請勿鎖屏');
+  }
+}
+
+function listen() {
+  if (!running || speaking) return;
+  const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!R) { alarm('瀏覽器不支援語音辨識'); return; }
+  const r = new R();
+  recognition = r;
+  r.lang = 'zh-TW';
+  r.continuous = true;
+  r.interimResults = false;
+  r.onstart = () => { healthy = true; status('語音辨識已啟動（請保持前景）'); };
+  r.onaudiostart = () => { healthy = true; };
+  r.onresult = e => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (!e.results[i].isFinal) continue;
+      const text = e.results[i][0].transcript.trim();
+      if (!text) continue;
+      state.raw.push({
+        id: crypto.randomUUID(),
+        time: new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }),
+        text
+      });
+    }
+    save();
+    refresh();
+    ask();
+  };
+  r.onerror = e => {
+    alarm('辨識異常：' + e.error);
+    if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error)) stop();
+  };
+  r.onend = () => {
+    if (recognition !== r) return;
+    healthy = false;
+    if (running && !speaking) {
+      alarm('辨識中斷，正在重連');
+      restart = setTimeout(listen, 800);
+    }
+  };
+  try {
+    r.start();
+  } catch (e) {
+    alarm(e.message);
+    restart = setTimeout(listen, 1500);
+  }
+}
+
+let inspected = new Set();
+async function ask() {
+  if (asking || !running || speaking) return;
+  const fresh = state.raw.filter(x => !inspected.has(x.id));
+  if (!fresh.length) return;
+  asking = true;
+  try {
+    const a = await rpc('inspectSpeech', {
+      newSpeech: fresh,
+      context: state.notes,
+      recent: state.raw.slice(-12),
+      asked: state.asked
+    });
+    fresh.forEach(x => inspected.add(x.id));
+    if (running && a.question && a.eventKey && !state.asked.includes(a.eventKey)) {
+      state.asked.push(a.eventKey);
+      await save();
+      speaking = true;
+      healthy = false;
+      if (recognition) recognition.stop();
+      const u = new SpeechSynthesisUtterance(a.question);
+      u.lang = 'zh-TW';
+      const finish = () => {
+        if (!speaking) return;
+        speaking = false;
+        if (running) listen();
+      };
+      u.onend = finish;
+      u.onerror = finish;
+      speechSynthesis.speak(u);
+      setTimeout(() => { if (speaking) { speechSynthesis.cancel(); finish(); } }, 15000);
+    }
+  } catch (e) {
+    status('追問服務異常：' + e.message);
+  } finally {
+    asking = false;
+    if (running && state.raw.some(x => !inspected.has(x.id))) setTimeout(ask, 2000);
+  }
+}
+
+async function clean() {
+  if (cleaning || !state.raw.length) return;
+  cleaning = true;
+  refresh();
+  const batch = state.raw.slice();
+  try {
+    const a = await rpc('cleanText', { existing: state.notes, newSpeech: batch });
+    if (typeof a.text !== 'string') throw Error('整理格式錯誤');
+    const ids = new Set(batch.map(x => x.id));
+    state.notes = [state.notes, a.text.trim()].filter(Boolean).join('\n');
+    state.raw = state.raw.filter(x => !ids.has(x.id));
+    $('notes').value = state.notes;
+    await save();
+    lastClean = Date.now();
+    status(running ? '錄音中，已整理' : '已整理，可確認送出');
+  } catch (e) {
+    status('整理失敗，原始文字保留：' + e.message);
+  } finally {
+    cleaning = false;
+    refresh();
+  }
+}
+
+async function start() {
+  if (running) return;
+  const { url, token } = getCfg();
+  if (!url || !token) {
+    $('cfgBox').classList.remove('hidden');
+    alarm('請先填寫 GAS 網址與存取金鑰');
+    return;
+  }
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    await audio.resume();
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    running = true;
+    started = lastSound = lastClean = Date.now();
+    await holdWake();
+    listen();
+    refresh();
+  } catch (e) {
+    alarm('無法啟動：' + e.message);
+  }
+}
+
+async function stop() {
+  running = false;
+  healthy = false;
+  clearTimeout(restart);
+  speechSynthesis.cancel();
+  speaking = false;
+  if (recognition) { try { recognition.stop(); } catch (e) {} }
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (wake) try { await wake.release(); } catch (e) {}
+  status('已停止，正在整理');
+  refresh();
+  await new Promise(r => setTimeout(r, 1200));
+  await clean();
+  refresh();
+}
+
+async function send() {
+  if (sending || running || cleaning || state.raw.length) return;
+  sending = true;
+  refresh();
+  try {
+    if (!state.batch) {
+      const p = await rpc('prepareRecords', state.notes);
+      if (!Array.isArray(p.records) || !p.records.length) throw Error('沒有可寫入的紀錄');
+      state.batch = { id: crypto.randomUUID(), records: p.records };
+      await save();
+    }
+    const b = state.batch;
+    if (!confirm('確認寫入 ' + b.records.length + ' 筆正式紀錄？\n' + JSON.stringify(b.records, null, 2))) {
+      state.batch = null;
+      await save();
+      return;
+    }
+    const result = await rpc('commitRecords', { batchId: b.id, records: b.records });
+    $('result').textContent = JSON.stringify(result, null, 2);
+    if (result.length === b.records.length && result.every(x => x.ok)) {
+      state = { notes: '', raw: [], asked: [], batch: null };
+      $('notes').value = '';
+      await save();
+      status('全部寫入成功');
+    } else {
+      status('部分失敗：保留批次，重試不會重寫已確認成功的項目');
+    }
+  } catch (e) {
+    status('送出失敗：' + e.message);
+  } finally {
+    sending = false;
+    refresh();
+  }
+}
+
+$('cfgBtn').onclick = () => $('cfgBox').classList.toggle('hidden');
+$('saveCfg').onclick = () => {
+  localStorage.setItem('vl_gas_url', $('gasUrl').value.trim());
+  localStorage.setItem('vl_api_token', $('apiToken').value.trim());
+  $('cfgBox').classList.add('hidden');
+  status('連線設定已儲存，請點擊「檢查設定」測試');
+};
+
+$('notes').oninput = () => { state.notes = $('notes').value; save(); refresh(); };
+$('start').onclick = start;
+$('stop').onclick = stop;
+$('send').onclick = send;
+$('check').onclick = async () => {
+  try {
+    status('檢查連線中...');
+    const res = await rpc('checkSetup');
+    $('result').textContent = JSON.stringify(res, null, 2);
+    status('連線正常');
+  } catch (e) {
+    status('檢查失敗：' + e.message);
+  }
+};
+
+document.addEventListener('visibilitychange', () => {
+  if (running) {
+    if (document.hidden) alarm('網頁進入背景，錄音可能中斷');
+    else holdWake();
+  }
+});
+
+setInterval(() => {
+  if (!running) return;
+  const now = Date.now(), sec = Math.floor((now - started) / 1000);
+  $('clock').textContent = [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60].map(x => String(x).padStart(2, '0')).join(':');
+  if (now - lastSound >= 30000) {
+    lastSound = now;
+    if (healthy && !speaking && stream?.getAudioTracks().some(t => t.readyState === 'live' && !t.muted) && !document.hidden) beep();
+    else if (!speaking) alarm('錄音狀態無法確認');
+  }
+  if (now - lastClean >= 600000 && !cleaning) {
+    lastClean = now;
+    clean();
+  }
+}, 1000);
+
+const initCfg = getCfg();
+$('gasUrl').value = initCfg.url;
+$('apiToken').value = initCfg.token;
+if (!initCfg.url || !initCfg.token) $('cfgBox').classList.remove('hidden');
+
+openDB().then(() => {
+  $('notes').value = state.notes;
+  status(initCfg.url && initCfg.token ? '待命' : '請先點擊右上角「連線設定」填入網址與金鑰');
+  refresh();
+  if (state.raw.length) clean();
+}).catch(e => status('無法開啟本機暫存：' + e.message));
+</script>
+</body>
+</html>
