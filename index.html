@@ -14,7 +14,6 @@
       --text-muted: #5a666a;
       --border-color: #d5dde0;
       --primary: #1f6f54;
-      --primary-hover: #185842;
       --danger: #c93b3b;
       --warning: #b87414;
       --status-bg: #e9f2ef;
@@ -58,16 +57,15 @@
 
     .app-shell {
       width: 100%;
-      max-width: 720px;
+      max-width: 760px;
       margin: 0 auto;
-      padding: calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+      padding: calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
       display: flex;
       flex-direction: column;
       gap: 14px;
       min-height: 100dvh;
     }
 
-    /* 頂部標題與連線設定區 */
     .header-bar {
       display: flex;
       align-items: center;
@@ -83,7 +81,6 @@
       margin: 0;
       font-size: 1.15rem;
       font-weight: 700;
-      letter-spacing: 0.02em;
     }
 
     .app-subtitle {
@@ -108,7 +105,6 @@
       pointer-events: none;
     }
 
-    /* 內嵌連線設定面板（僅待機/異常時可展開） */
     .config-panel {
       display: none;
       background: var(--bg-card);
@@ -152,7 +148,6 @@
       margin-top: 4px;
     }
 
-    /* 系統狀態與計時面板 */
     .status-card {
       background: var(--bg-card);
       border: 1px solid var(--border-color);
@@ -233,7 +228,6 @@
       display: block;
     }
 
-    /* 錄音控制區 */
     .control-area {
       background: var(--bg-card);
       border: 1px solid var(--border-color);
@@ -262,7 +256,6 @@
       cursor: not-allowed;
     }
 
-    /* 早期 iPhone 滑動解鎖風格停止控制項 */
     .slide-track {
       display: none;
       position: relative;
@@ -325,7 +318,6 @@
 
     /* 文本顯示與編輯區塊 */
     .editor-card {
-      flex: 1;
       display: flex;
       flex-direction: column;
       background: var(--bg-card);
@@ -345,25 +337,18 @@
 
     .record-textarea {
       width: 100%;
-      flex: 1;
-      min-height: 230px;
+      min-height: 150px;
       resize: vertical;
       border: 1px solid var(--border-color);
       border-radius: 12px;
       background: var(--bg-input);
       color: var(--text-main);
-      padding: 14px;
-      font-size: 1.05rem;
-      line-height: 1.65;
+      padding: 12px;
+      font-size: 1.02rem;
+      line-height: 1.6;
       font-family: inherit;
     }
 
-    .record-textarea:focus {
-      outline: 2px solid var(--primary);
-      outline-offset: -1px;
-    }
-
-    /* 錄音期間禁止編輯、選取與彈出鍵盤 */
     body.recording-mode .record-textarea {
       pointer-events: none;
       user-select: none;
@@ -371,10 +356,136 @@
       color: #6b7478;
     }
 
-    /* 底部確認寫入區 */
+    /* 九份資料表結構化分流預覽區 */
+    .routing-card {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      gap: 12px;
+    }
+
+    .routing-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .routing-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+    }
+
+    .add-row-bar {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .add-row-bar select {
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-input);
+      color: var(--text-main);
+      font-size: 0.84rem;
+    }
+
+    .btn-mini {
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-input);
+      color: var(--text-main);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-mini.danger {
+      color: var(--danger);
+      border-color: rgba(201, 59, 59, 0.35);
+    }
+
+    body.recording-mode .routing-card {
+      pointer-events: none;
+      opacity: 0.65;
+    }
+
+    .entry-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .empty-entries {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      padding: 10px;
+      background: var(--bg-input);
+      border-radius: 10px;
+      text-align: center;
+    }
+
+    .entry-item {
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 12px;
+      background: var(--bg-input);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .entry-item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .entry-badge {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--primary);
+    }
+
+    .entry-fields-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      gap: 8px;
+    }
+
+    .entry-field {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .entry-field label {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .entry-field input {
+      width: 100%;
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card);
+      color: var(--text-main);
+      font-size: 0.9rem;
+    }
+
     .submit-area {
       display: flex;
       gap: 10px;
+      margin-top: auto;
     }
 
     .btn-clear {
@@ -407,7 +518,6 @@
       cursor: not-allowed;
     }
 
-    /* 全頁防誤觸遮罩（僅讓滑動停止軌道穿透） */
     .touch-shield {
       display: none;
       position: fixed;
@@ -427,20 +537,17 @@
   </style>
 </head>
 <body>
-  <!-- 全頁防誤觸透明護盾 -->
   <div id="touchShield" class="touch-shield" aria-hidden="true"></div>
 
   <main class="app-shell">
-    <!-- 系統標題與後端設定 -->
     <header class="header-bar">
       <div>
         <h1 class="app-title">東寶牧場｜語音記錄系統</h1>
-        <div class="app-subtitle" id="sessionInfo">V1.0 單向語音採集工具</div>
+        <div class="app-subtitle" id="sessionInfo">V1.0 共用資料夾九表分流版</div>
       </div>
       <button type="button" class="btn-config" id="btnToggleConfig">連線設定</button>
     </header>
 
-    <!-- GAS 網址與存取密碼設定面板 -->
     <section class="config-panel" id="configPanel">
       <div class="field-group">
         <label for="gasUrlInput">Google Apps Script Web App 網址</label>
@@ -455,7 +562,6 @@
       </div>
     </section>
 
-    <!-- 狀態與計時面板 -->
     <section class="status-card">
       <div class="status-top">
         <div class="state-badge">
@@ -472,21 +578,18 @@
       <div class="alert-banner" id="alertBanner"></div>
     </section>
 
-    <!-- 錄音控制區塊 -->
     <section class="control-area">
       <button type="button" class="btn-start" id="btnStartRecord">開始錄音</button>
 
-      <!-- 滑動停止錄音控制項 -->
       <div class="slide-track" id="slideTrack" role="slider" aria-label="向右滑動停止錄音" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <div class="slide-label">向右滑動到底停止錄音 &rarr;</div>
         <div class="slide-thumb" id="slideThumb">&raquo;</div>
       </div>
     </section>
 
-    <!-- 文本顯示與人工編輯區 -->
     <section class="editor-card">
       <div class="editor-header">
-        <span id="editorHint">工作紀錄文本（非錄音狀態可自由編輯）</span>
+        <span id="editorHint">工作紀錄整理文本（非錄音狀態可自由編輯）</span>
         <span id="charCount">0 字</span>
       </div>
       <textarea
@@ -496,10 +599,23 @@
       ></textarea>
     </section>
 
-    <!-- 確認寫入操作區 -->
+    <!-- 九份共用試算表結構化分流預覽與核對 -->
+    <section class="routing-card">
+      <div class="routing-header">
+        <span class="routing-title" id="entriesTitle">分表明細預覽（0 筆）</span>
+        <div class="add-row-bar">
+          <select id="manualTableSelect" aria-label="選擇資料表"></select>
+          <button type="button" class="btn-mini" id="btnAddManualEntry">+ 手動新增</button>
+        </div>
+      </div>
+      <div class="entry-list" id="entryList">
+        <div class="empty-entries">尚未拆解出指定資料表明細（錄音後自動辨識，或於上方手動新增）</div>
+      </div>
+    </section>
+
     <section class="submit-area">
       <button type="button" class="btn-clear" id="btnRetryQueue" style="display:none;">重試未處理音訊</button>
-      <button type="button" class="btn-save" id="btnSaveSheet" disabled>確認寫入 Google Sheets</button>
+      <button type="button" class="btn-save" id="btnSaveSheet" disabled>確認寫入共用試算表</button>
     </section>
   </main>
 
@@ -508,26 +624,37 @@
       'use strict';
 
       // ==========================================
-      // 1. 系統常數與規格參數（V1.0）
+      // 1. 系統常數與九份資料表欄位定義
       // ==========================================
-      const SEGMENT_INTERVAL_MS = 30 * 1000;          // 初始分段時間：30 秒
-      const MAX_RECORDING_MS = 9 * 60 * 60 * 1000;    // 最長錄音時間：9 小時
-      const DB_NAME = 'DongbaoVoiceLogDB_V1';
+      const SEGMENT_INTERVAL_MS = 30 * 1000;
+      const MAX_RECORDING_MS = 9 * 60 * 60 * 1000;
+      const DB_NAME = 'DongbaoVoiceLogDB_V1_2';
       const DB_VERSION = 1;
       const STORE_SEGMENTS = 'audio_segments';
       const STORE_DRAFT = 'draft_state';
       const STORAGE_GAS_URL = 'dongbao_v1_gas_url';
       const STORAGE_TOKEN = 'dongbao_v1_access_token';
 
-      // 系統七大狀態定義（第 13 節）
+      const TABLE_SCHEMAS = {
+        breeding: { label: '配種紀錄', sheetName: '工作表1', columns: ['配種日期', '母豬耳號', '公豬耳號', '上次配種日期'] },
+        farrowing: { label: '母豬生產紀錄', sheetName: '工作表1', columns: ['母豬耳號', '胎次', '公豬耳號', '配種日期', '分娩日期', '公', '母', '計', '弱', '死', '離乳日期', '離乳頭數'] },
+        weaning: { label: '離乳紀錄', sheetName: '工作表1', columns: ['離乳日期', '母豬耳號', '公母計', '備註'] },
+        culling: { label: '淘汰紀錄', sheetName: '工作表2', columns: ['日期', '耳號', '原因', '處理方式'] },
+        mortality: { label: '死亡記錄', sheetName: '工作表1', columns: ['死亡日期', '耳號', '外觀症狀', '死亡原因', '備註'] },
+        vaccine: { label: '母豬疫苗施打記錄', sheetName: '工作表1', columns: ['施打日期', '疫苗名稱', '廠牌', '數量', '備註'] },
+        sales: { label: '出售記錄', sheetName: '工作表1', columns: ['出售日期', '畜舍', '欄位', '數量', '重量', '金額'] },
+        maintenance: { label: '維修記錄', sheetName: '工作表1', columns: ['維修日期', '項目', '數量', '費用'] },
+        finance: { label: '收支記錄', sheetName: '工作表1', columns: ['日期', '項目', '金額'] }
+      };
+
       const STATES = {
-        IDLE: 'IDLE',               // 狀態一：待機
-        RECORDING: 'RECORDING',     // 狀態二：錄音中
-        FINALIZING: 'FINALIZING',   // 狀態三：收尾處理中
-        CONFIRMING: 'CONFIRMING',   // 狀態四：待確認
-        SAVING: 'SAVING',           // 狀態五：寫入中
-        SAVED: 'SAVED',             // 狀態六：寫入成功
-        ERROR: 'ERROR'              // 狀態七：異常
+        IDLE: 'IDLE',
+        RECORDING: 'RECORDING',
+        FINALIZING: 'FINALIZING',
+        CONFIRMING: 'CONFIRMING',
+        SAVING: 'SAVING',
+        SAVED: 'SAVED',
+        ERROR: 'ERROR'
       };
 
       // ==========================================
@@ -555,12 +682,16 @@
         editorHint: document.getElementById('editorHint'),
         charCount: document.getElementById('charCount'),
         recordContent: document.getElementById('recordContent'),
+        entriesTitle: document.getElementById('entriesTitle'),
+        manualTableSelect: document.getElementById('manualTableSelect'),
+        btnAddManualEntry: document.getElementById('btnAddManualEntry'),
+        entryList: document.getElementById('entryList'),
         btnRetryQueue: document.getElementById('btnRetryQueue'),
         btnSaveSheet: document.getElementById('btnSaveSheet')
       };
 
       // ==========================================
-      // 3. 應用程式執行期狀態
+      // 3. 執行期狀態
       // ==========================================
       let appState = STATES.IDLE;
       let db = null;
@@ -581,12 +712,13 @@
         nextSeq: 1
       };
 
-      let segmentResults = new Map(); // seq -> { transcript, organizedText, done }
+      let segmentResults = new Map();
+      let structuredEntries = []; // [{ id, tableKey, fields }]
       let isProcessingQueue = false;
       let draftSaveDebounce = null;
 
       // ==========================================
-      // 4. 時區與格式工具（統一 Asia/Taipei）
+      // 4. 工具函式
       // ==========================================
       function getTaipeiParts(dateObj) {
         const d = dateObj || new Date();
@@ -600,9 +732,11 @@
           second: '2-digit',
           hour12: false
         });
-        const str = formatter.format(d); // "YYYY-MM-DD HH:mm:ss"
+        const str = formatter.format(d);
         const [datePart, timePart] = str.split(' ');
-        return { datePart, timePart, full: str };
+        const [, mm, dd] = datePart.split('-');
+        const shortDate = Number(mm) + '/' + Number(dd);
+        return { datePart, timePart, shortDate, full: str };
       }
 
       function generateRecordId() {
@@ -634,7 +768,7 @@
       }
 
       // ==========================================
-      // 5. IndexedDB 本機音訊與草稿暫存（第 4.5 / 9 節）
+      // 5. IndexedDB 本機音訊與草稿暫存
       // ==========================================
       function initDB() {
         return new Promise((resolve, reject) => {
@@ -714,6 +848,7 @@
           session: currentSession,
           content: el.recordContent.value,
           segmentResults: Array.from(segmentResults.entries()),
+          structuredEntries: structuredEntries,
           updatedAt: Date.now()
         };
         await idbPut(STORE_DRAFT, payload);
@@ -727,8 +862,129 @@
       }
 
       // ==========================================
-      // 6. UI 狀態機與全頁防誤觸控制（第 5 / 13 節）
+      // 6. 結構化分表明細預覽與編輯渲染
       // ==========================================
+      function initManualTableSelector() {
+        el.manualTableSelect.innerHTML = '';
+        Object.keys(TABLE_SCHEMAS).forEach((key) => {
+          const opt = document.createElement('option');
+          opt.value = key;
+          opt.textContent = TABLE_SCHEMAS[key].label;
+          el.manualTableSelect.appendChild(opt);
+        });
+      }
+
+      function addStructuredEntry(tableKey, presetFields) {
+        const schema = TABLE_SCHEMAS[tableKey];
+        if (!schema) return;
+
+        const { shortDate } = getTaipeiParts(new Date());
+        const fields = {};
+        schema.columns.forEach((col) => {
+          if (presetFields && presetFields[col] !== undefined) {
+            fields[col] = String(presetFields[col]);
+          } else if (col.indexOf('日期') !== -1 && col !== '上次配種日期' && col !== '離乳日期') {
+            fields[col] = shortDate;
+          } else {
+            fields[col] = '';
+          }
+        });
+
+        structuredEntries.push({
+          id: 'ENT-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          tableKey,
+          fields
+        });
+
+        renderStructuredEntries();
+        refreshSaveButtonState();
+        scheduleDraftSave();
+      }
+
+      function renderStructuredEntries() {
+        el.entriesTitle.textContent = `分表明細預覽（${structuredEntries.length} 筆）`;
+        el.entryList.innerHTML = '';
+
+        if (structuredEntries.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'empty-entries';
+          empty.textContent = '尚未拆解出指定資料表明細（錄音後自動辨識，或於上方手動新增）';
+          el.entryList.appendChild(empty);
+          return;
+        }
+
+        structuredEntries.forEach((entry, idx) => {
+          const schema = TABLE_SCHEMAS[entry.tableKey];
+          if (!schema) return;
+
+          const card = document.createElement('div');
+          card.className = 'entry-item';
+
+          const head = document.createElement('div');
+          head.className = 'entry-item-head';
+
+          const badge = document.createElement('span');
+          badge.className = 'entry-badge';
+          badge.textContent = `#${idx + 1} 寫入【${schema.label}】（${schema.sheetName}）`;
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'btn-mini danger';
+          delBtn.textContent = '刪除此筆';
+          delBtn.disabled = isRecording;
+          delBtn.addEventListener('click', () => {
+            structuredEntries.splice(idx, 1);
+            renderStructuredEntries();
+            refreshSaveButtonState();
+            scheduleDraftSave();
+          });
+
+          head.appendChild(badge);
+          head.appendChild(delBtn);
+          card.appendChild(head);
+
+          const grid = document.createElement('div');
+          grid.className = 'entry-fields-grid';
+
+          schema.columns.forEach((col) => {
+            const fieldWrap = document.createElement('div');
+            fieldWrap.className = 'entry-field';
+
+            const lbl = document.createElement('label');
+            lbl.textContent = col;
+
+            const inp = document.createElement('input');
+            inp.type = 'text';
+            inp.value = entry.fields[col] || '';
+            inp.disabled = isRecording;
+            inp.addEventListener('input', (e) => {
+              entry.fields[col] = e.target.value;
+              scheduleDraftSave();
+            });
+
+            fieldWrap.appendChild(lbl);
+            fieldWrap.appendChild(inp);
+            grid.appendChild(fieldWrap);
+          });
+
+          card.appendChild(grid);
+          el.entryList.appendChild(card);
+        });
+      }
+
+      // ==========================================
+      // 7. UI 狀態機與全頁防誤觸控制
+      // ==========================================
+      function refreshSaveButtonState() {
+        const hasText = el.recordContent.value.trim().length > 0;
+        const hasEntries = structuredEntries.length > 0;
+        if (appState === STATES.IDLE || appState === STATES.CONFIRMING || appState === STATES.ERROR) {
+          el.btnSaveSheet.disabled = !(hasText || hasEntries);
+        } else {
+          el.btnSaveSheet.disabled = true;
+        }
+      }
+
       function setSystemState(newState, message, isInfo) {
         appState = newState;
         el.stateDot.className = 'state-dot';
@@ -739,8 +995,7 @@
             el.body.classList.remove('recording-mode');
             el.recordContent.readOnly = false;
             el.btnStartRecord.disabled = false;
-            el.btnSaveSheet.disabled = el.recordContent.value.trim().length === 0;
-            el.editorHint.textContent = '工作紀錄文本（非錄音狀態可自由編輯）';
+            el.editorHint.textContent = '工作紀錄整理文本（非錄音狀態可自由編輯）';
             break;
 
           case STATES.RECORDING:
@@ -751,8 +1006,7 @@
             el.recordContent.blur();
             el.recordContent.readOnly = true;
             el.btnStartRecord.disabled = true;
-            el.btnSaveSheet.disabled = true;
-            el.editorHint.textContent = '錄音期間唯讀：AI 即時整理更新中';
+            el.editorHint.textContent = '錄音期間唯讀：AI 即時整理與分表拆解中';
             resetSlideThumb();
             break;
 
@@ -762,25 +1016,22 @@
             el.body.classList.remove('recording-mode');
             el.recordContent.readOnly = true;
             el.btnStartRecord.disabled = true;
-            el.btnSaveSheet.disabled = true;
-            el.editorHint.textContent = '正在完成剩餘音訊辨識與文本整理，請稍候...';
+            el.editorHint.textContent = '正在完成剩餘音訊辨識與資料表拆解，請稍候...';
             break;
 
           case STATES.CONFIRMING:
-            el.stateText.textContent = '待確認（可編輯）';
+            el.stateText.textContent = '待確認（可編輯核對）';
             el.body.classList.remove('recording-mode');
             el.recordContent.readOnly = false;
             el.btnStartRecord.disabled = false;
-            el.btnSaveSheet.disabled = el.recordContent.value.trim().length === 0;
-            el.editorHint.textContent = '請檢視並修改文本，確認無誤後寫入 Google Sheets';
+            el.editorHint.textContent = '請核對上方文本與下方分表明細，確認無誤後寫入';
             break;
 
           case STATES.SAVING:
-            el.stateText.textContent = '寫入 Google Sheets 中...';
+            el.stateText.textContent = '寫入共用試算表中...';
             el.stateDot.classList.add('warning');
             el.recordContent.readOnly = true;
             el.btnStartRecord.disabled = true;
-            el.btnSaveSheet.disabled = true;
             break;
 
           case STATES.SAVED:
@@ -788,7 +1039,6 @@
             el.body.classList.remove('recording-mode');
             el.recordContent.readOnly = false;
             el.btnStartRecord.disabled = false;
-            el.btnSaveSheet.disabled = true;
             break;
 
           case STATES.ERROR:
@@ -797,9 +1047,11 @@
             el.body.classList.remove('recording-mode');
             el.recordContent.readOnly = false;
             el.btnStartRecord.disabled = false;
-            el.btnSaveSheet.disabled = el.recordContent.value.trim().length === 0;
             break;
         }
+
+        renderStructuredEntries();
+        refreshSaveButtonState();
 
         if (message) {
           showBanner(message, Boolean(isInfo));
@@ -819,14 +1071,10 @@
       }
 
       function updateCharCount() {
-        const len = el.recordContent.value.length;
-        el.charCount.textContent = len + ' 字';
-        if (appState === STATES.IDLE || appState === STATES.CONFIRMING || appState === STATES.ERROR) {
-          el.btnSaveSheet.disabled = el.recordContent.value.trim().length === 0;
-        }
+        el.charCount.textContent = el.recordContent.value.length + ' 字';
+        refreshSaveButtonState();
       }
 
-      // 全頁防誤觸事件攔截（第 5.1 節）
       function bindAntiMistouchGuards() {
         el.touchShield.addEventListener('touchstart', (e) => {
           if (isRecording) e.preventDefault();
@@ -845,14 +1093,12 @@
         });
 
         el.recordContent.addEventListener('focus', () => {
-          if (isRecording) {
-            el.recordContent.blur();
-          }
+          if (isRecording) el.recordContent.blur();
         });
       }
 
       // ==========================================
-      // 7. 螢幕保持喚醒機制（第 6 節）
+      // 8. 螢幕保持喚醒機制
       // ==========================================
       async function requestWakeLock() {
         if (!('wakeLock' in navigator)) {
@@ -863,22 +1109,18 @@
           wakeLockSentinel = await navigator.wakeLock.request('screen');
           el.wakeLockStatus.textContent = '螢幕喚醒：已鎖定恆亮';
           wakeLockSentinel.addEventListener('release', () => {
-            if (isRecording) {
-              el.wakeLockStatus.textContent = '螢幕喚醒：已中斷（請保持前景）';
-            } else {
-              el.wakeLockStatus.textContent = '螢幕喚醒：未啟用';
-            }
+            el.wakeLockStatus.textContent = isRecording
+              ? '螢幕喚醒：已中斷（請保持前景）'
+              : '螢幕喚醒：未啟用';
           });
-        } catch (err) {
+        } catch (_) {
           el.wakeLockStatus.textContent = '螢幕喚醒：啟用失敗';
         }
       }
 
       async function releaseWakeLock() {
         if (wakeLockSentinel) {
-          try {
-            await wakeLockSentinel.release();
-          } catch (_) {}
+          try { await wakeLockSentinel.release(); } catch (_) {}
           wakeLockSentinel = null;
         }
         el.wakeLockStatus.textContent = '螢幕喚醒：未啟用';
@@ -891,7 +1133,7 @@
       });
 
       // ==========================================
-      // 8. 音訊錄製與獨立分段引擎（第 4 節）
+      // 9. 音訊錄製與獨立分段引擎
       // ==========================================
       function detectSupportedMimeType() {
         const candidates = [
@@ -903,9 +1145,7 @@
         ];
         if (typeof MediaRecorder === 'undefined') return '';
         for (const type of candidates) {
-          if (MediaRecorder.isTypeSupported(type)) {
-            return type;
-          }
+          if (MediaRecorder.isTypeSupported(type)) return type;
         }
         return '';
       }
@@ -936,7 +1176,6 @@
           return;
         }
 
-        // 監聽音訊軌道意外中斷（例如藍牙耳機斷線或系統搶佔麥克風）
         const audioTrack = mediaStream.getAudioTracks()[0];
         if (audioTrack) {
           audioTrack.addEventListener('ended', () => {
@@ -948,7 +1187,6 @@
 
         selectedMimeType = detectSupportedMimeType();
 
-        // 若為全新工作階段（無既有草稿 ID），初始化工作階段資訊
         if (!currentSession.recordId) {
           const nowParts = getTaipeiParts(new Date());
           currentSession = {
@@ -969,7 +1207,6 @@
         await requestWakeLock();
         await persistDraftNow();
 
-        // 啟動計時器與九小時上限監控（第 4.3 節）
         clockTimerId = setInterval(() => {
           const elapsed = Date.now() - currentSession.startTimestamp;
           el.timerDisplay.textContent = formatDuration(elapsed);
@@ -978,14 +1215,9 @@
           }
         }, 500);
 
-        // 啟動第一段獨立錄音切片
         startNextSegmentRecorder();
       }
 
-      /**
-       * 每 30 秒執行一次獨立錄音切片（stop 後立即開新實例），
-       * 確保每一段音訊檔皆具備完整容器標頭，可由 Gemini API 獨立解碼。
-       */
       function startNextSegmentRecorder() {
         if (!isRecording || !mediaStream) return;
 
@@ -1004,15 +1236,11 @@
         }
 
         activeRecorder.ondataavailable = (e) => {
-          if (e.data && e.data.size > 0) {
-            chunks.push(e.data);
-          }
+          if (e.data && e.data.size > 0) chunks.push(e.data);
         };
 
         activeRecorder.onerror = () => {
-          if (isRecording) {
-            handleUnexpectedMicStop('錄音過程發生硬體或瀏覽器編碼異常。');
-          }
+          if (isRecording) handleUnexpectedMicStop('錄音過程發生硬體或瀏覽器編碼異常。');
         };
 
         activeRecorder.onstop = async () => {
@@ -1020,7 +1248,7 @@
           const blob = new Blob(chunks, { type: actualMime });
 
           if (blob.size > 0) {
-            segmentResults.set(seq, { transcript: '', organizedText: '', done: false });
+            segmentResults.set(seq, { transcript: '', organizedText: '', entries: [], done: false });
             await idbPut(STORE_SEGMENTS, {
               segmentId,
               recordId: currentSession.recordId,
@@ -1033,7 +1261,6 @@
             processSegmentQueue();
           }
 
-          // 若仍在錄音狀態，無縫啟動下一段錄音
           if (isRecording && mediaStream && mediaStream.active) {
             startNextSegmentRecorder();
           }
@@ -1041,7 +1268,6 @@
 
         activeRecorder.start();
 
-        // 設定 30 秒切分定時器
         clearTimeout(segmentTimerId);
         segmentTimerId = setTimeout(() => {
           if (isRecording && activeRecorder && activeRecorder.state === 'recording') {
@@ -1054,8 +1280,7 @@
         isRecording = false;
         clearTimeout(segmentTimerId);
         clearInterval(clockTimerId);
-        const nowParts = getTaipeiParts(new Date());
-        currentSession.endTime = nowParts.timePart;
+        currentSession.endTime = getTaipeiParts(new Date()).timePart;
 
         if (activeRecorder && activeRecorder.state === 'recording') {
           try { activeRecorder.stop(); } catch (_) {}
@@ -1076,9 +1301,7 @@
 
         clearTimeout(segmentTimerId);
         clearInterval(clockTimerId);
-
-        const nowParts = getTaipeiParts(new Date());
-        currentSession.endTime = nowParts.timePart;
+        currentSession.endTime = getTaipeiParts(new Date()).timePart;
 
         setSystemState(
           STATES.FINALIZING,
@@ -1087,7 +1310,6 @@
 
         await releaseWakeLock();
 
-        // 停止最後一段錄音器（觸發 onstop 將最後一段寫入 IndexedDB）
         if (activeRecorder && activeRecorder.state === 'recording') {
           await new Promise((resolve) => {
             const origOnStop = activeRecorder.onstop;
@@ -1107,26 +1329,25 @@
         await persistDraftNow();
         await processSegmentQueue();
 
-        // 檢查是否仍有未處理完成的音訊分段（第 5.2 節）
         const remaining = await idbGetAllSegments();
         if (remaining.length > 0) {
           el.btnRetryQueue.style.display = 'inline-block';
           setSystemState(
             STATES.ERROR,
-            `尚有 ${remaining.length} 段音訊未完成辨識（可能因網路中斷），請確認連線後點擊「重試未處理音訊」，勿將目前文本視為完整紀錄。`
+            `尚有 ${remaining.length} 段音訊未完成辨識，請確認連線後點擊「重試未處理音訊」。`
           );
         } else {
           el.btnRetryQueue.style.display = 'none';
           setSystemState(
             STATES.CONFIRMING,
-            isAutoMaxLimit ? '已達九小時上限並完成所有音訊整理，請人工確認後寫入。' : '錄音已停止並完成整理，請確認文本內容。',
+            '錄音已停止並完成整理，請核對文本與下方分表明細後寫入。',
             true
           );
         }
       }
 
       // ==========================================
-      // 9. 滑動停止錄音手勢控制（第 4.2 節）
+      // 10. 滑動停止錄音手勢控制
       // ==========================================
       let slideDragging = false;
       let slideStartX = 0;
@@ -1164,7 +1385,6 @@
         const onEnd = () => {
           if (!slideDragging) return;
           const maxDist = getMaxSlideDistance();
-          // 必須拖曳至右側 88% 以上指定位置並放開才停止錄音
           if (slideCurrentX >= maxDist * 0.88 && isRecording) {
             resetSlideThumb();
             stopRecording(false);
@@ -1190,7 +1410,6 @@
         window.addEventListener('touchend', onEnd);
         window.addEventListener('touchcancel', onEnd);
 
-        // 同步支援滑鼠拖曳（平板/電腦測試）
         el.slideThumb.addEventListener('mousedown', (e) => {
           e.preventDefault();
           onStart(e.clientX);
@@ -1202,19 +1421,15 @@
       }
 
       // ==========================================
-      // 10. 後端 API 佇列處理與文本依序合成（第 7 / 8 節）
+      // 11. 後端 API 佇列處理與九表合成
       // ==========================================
       async function callGasApi(payloadObj) {
         const gasUrl = (localStorage.getItem(STORAGE_GAS_URL) || '').trim();
         const token = (localStorage.getItem(STORAGE_TOKEN) || '').trim();
 
-        if (!gasUrl) {
-          throw new Error('尚未設定 Google Apps Script 網址');
-        }
+        if (!gasUrl) throw new Error('尚未設定 Google Apps Script 網址');
 
         const body = JSON.stringify(Object.assign({ token }, payloadObj));
-
-        // 使用 text/plain 避開 GAS CORS OPTIONS 預檢
         const response = await fetch(gasUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -1258,11 +1473,9 @@
             await updateQueueCounter();
             if (segments.length === 0) break;
 
-            // 嚴格依照原始錄音順序編號（seq 由小到大）處理
             const seg = segments[0];
             const audioBase64 = await blobToBase64(seg.blob);
 
-            // 步驟 A：呼叫 transcribe 進行語音辨識
             const transRes = await callGasApi({
               action: 'transcribe',
               segmentId: seg.segmentId,
@@ -1273,8 +1486,8 @@
 
             const transcript = String(transRes.transcript || '').trim();
             let organizedText = '';
+            let segEntries = [];
 
-            // 步驟 B：若有辨識到文字，呼叫 organize 進行 AI 文本整理
             if (transcript) {
               const prevContext = buildOrderedText().slice(-400);
               const orgRes = await callGasApi({
@@ -1285,16 +1498,30 @@
                 prevContext: prevContext
               });
               organizedText = String(orgRes.organizedText || '').trim();
+              segEntries = Array.isArray(orgRes.entries) ? orgRes.entries : [];
             }
 
-            // 步驟 C：更新順序結果表並更新畫面文本，確認安全保存後才刪除 IndexedDB 音訊
             segmentResults.set(seg.seq, {
               transcript,
               organizedText,
+              entries: segEntries,
               done: true
             });
 
+            // 將本段拆解出的分表明細加入清單
+            segEntries.forEach((item) => {
+              if (item && item.tableKey && TABLE_SCHEMAS[item.tableKey]) {
+                structuredEntries.push({
+                  id: 'ENT-' + seg.seq + '-' + Math.random().toString(36).slice(2, 6),
+                  tableKey: item.tableKey,
+                  fields: item.fields || {}
+                });
+              }
+            });
+
             renderOrganizedContent();
+            renderStructuredEntries();
+            refreshSaveButtonState();
             await persistDraftNow();
             await idbDelete(STORE_SEGMENTS, seg.segmentId);
             await updateQueueCounter();
@@ -1314,9 +1541,7 @@
         const lines = [];
         for (const seq of sortedSeqs) {
           const item = segmentResults.get(seq);
-          if (item && item.organizedText) {
-            lines.push(item.organizedText);
-          }
+          if (item && item.organizedText) lines.push(item.organizedText);
         }
         return lines.join('\n');
       }
@@ -1330,12 +1555,12 @@
       }
 
       // ==========================================
-      // 11. 確認寫入 Google Sheets（第 9 / 10 節）
+      // 12. 確認寫入共用資料夾九份試算表
       // ==========================================
       async function saveToGoogleSheets() {
         const content = el.recordContent.value.trim();
-        if (!content) {
-          showBanner('紀錄內容為空，無法寫入。', false);
+        if (!content && structuredEntries.length === 0) {
+          showBanner('紀錄內容與分表明細皆為空，無法寫入。', false);
           return;
         }
 
@@ -1346,18 +1571,10 @@
         }
 
         const nowParts = getTaipeiParts(new Date());
-        if (!currentSession.recordId) {
-          currentSession.recordId = generateRecordId();
-        }
-        if (!currentSession.recordDate) {
-          currentSession.recordDate = nowParts.datePart;
-        }
-        if (!currentSession.startTime) {
-          currentSession.startTime = nowParts.timePart;
-        }
-        if (!currentSession.endTime) {
-          currentSession.endTime = nowParts.timePart;
-        }
+        if (!currentSession.recordId) currentSession.recordId = generateRecordId();
+        if (!currentSession.recordDate) currentSession.recordDate = nowParts.datePart;
+        if (!currentSession.startTime) currentSession.startTime = nowParts.timePart;
+        if (!currentSession.endTime) currentSession.endTime = nowParts.timePart;
 
         setSystemState(STATES.SAVING, '');
 
@@ -1368,12 +1585,13 @@
             recordDate: currentSession.recordDate,
             startTime: currentSession.startTime,
             endTime: currentSession.endTime,
-            content: content
+            content: content,
+            entries: structuredEntries
           });
 
-          // 後端確認寫入成功後，才清除本機草稿並重置工作階段
           await idbClearAll();
           segmentResults.clear();
+          structuredEntries = [];
           currentSession = {
             recordId: '',
             recordDate: '',
@@ -1385,24 +1603,25 @@
 
           el.recordContent.value = '';
           el.timerDisplay.textContent = '00:00:00';
-          el.sessionInfo.textContent = 'V1.0 單向語音採集工具';
+          el.sessionInfo.textContent = 'V1.0 共用資料夾九表分流版';
           updateCharCount();
+          renderStructuredEntries();
 
-          setSystemState(STATES.SAVED, `寫入成功（單號：${res.recordId}，時間：${res.createdAt}）`, true);
+          const summaryMsg = res.summaryText || res.message || '寫入成功';
+          setSystemState(STATES.SAVED, `${summaryMsg}（單號：${res.recordId}）`, true);
           setTimeout(() => {
             if (appState === STATES.SAVED) {
-              setSystemState(STATES.IDLE, `上一筆紀錄已寫入完成（單號：${res.recordId}）`, true);
+              setSystemState(STATES.IDLE, `上次寫入完成：${summaryMsg}`, true);
             }
-          }, 2500);
+          }, 3000);
         } catch (err) {
-          // 寫入失敗時完整保留原有文本與草稿，允許重新提交
           await persistDraftNow();
-          setSystemState(STATES.ERROR, '寫入 Google Sheets 失敗：' + err.message + '（已完整保留文本，請稍後重試）');
+          setSystemState(STATES.ERROR, '寫入共用試算表失敗：' + err.message + '（已完整保留文本與明細，請稍後重試）');
         }
       }
 
       // ==========================================
-      // 12. 網路狀態監聽與初始化恢復
+      // 13. 初始化與網路狀態恢復
       // ==========================================
       function updateNetworkIndicator() {
         if (navigator.onLine) {
@@ -1422,6 +1641,9 @@
           if (Array.isArray(draft.segmentResults)) {
             segmentResults = new Map(draft.segmentResults);
           }
+          if (Array.isArray(draft.structuredEntries)) {
+            structuredEntries = draft.structuredEntries;
+          }
           if (draft.content) {
             el.recordContent.value = draft.content;
             updateCharCount();
@@ -1431,29 +1653,28 @@
           }
         }
 
+        renderStructuredEntries();
         await updateQueueCounter();
 
         if (pendingSegments.length > 0) {
           setSystemState(STATES.ERROR, `偵測到 ${pendingSegments.length} 段未處理的本機音訊，正在嘗試恢復上傳...`);
           processSegmentQueue();
-        } else if (el.recordContent.value.trim().length > 0) {
-          setSystemState(STATES.CONFIRMING, '已自動恢復上次未寫入的本機草稿。', true);
+        } else if (el.recordContent.value.trim().length > 0 || structuredEntries.length > 0) {
+          setSystemState(STATES.CONFIRMING, '已自動恢復上次未寫入的本機草稿與分表明細。', true);
         } else {
           setSystemState(STATES.IDLE, '');
         }
       }
 
       async function bootstrap() {
-        // 載入已儲存的連線設定
+        initManualTableSelector();
+
         const savedUrl = localStorage.getItem(STORAGE_GAS_URL) || '';
         const savedToken = localStorage.getItem(STORAGE_TOKEN) || '';
         el.gasUrlInput.value = savedUrl;
         el.accessTokenInput.value = savedToken;
-        if (!savedUrl) {
-          el.configPanel.classList.add('open');
-        }
+        if (!savedUrl) el.configPanel.classList.add('open');
 
-        // 綁定 UI 事件
         el.btnToggleConfig.addEventListener('click', () => {
           if (isRecording) return;
           el.configPanel.classList.toggle('open');
@@ -1464,6 +1685,11 @@
           localStorage.setItem(STORAGE_TOKEN, el.accessTokenInput.value.trim());
           el.configPanel.classList.remove('open');
           showBanner('連線設定已儲存於本機瀏覽器。', true);
+        });
+
+        el.btnAddManualEntry.addEventListener('click', () => {
+          if (isRecording) return;
+          addStructuredEntry(el.manualTableSelect.value);
         });
 
         el.btnStartRecord.addEventListener('click', startRecording);
