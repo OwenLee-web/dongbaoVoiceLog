@@ -1,392 +1,1500 @@
-<!doctype html>
-<html lang="zh-Hant">
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>VoiceLog 東寶牧場</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#121516" />
+  <title>東寶牧場｜語音記錄系統</title>
   <style>
-    * { box-sizing: border-box; }
-    body { font: 16px system-ui, -apple-system, sans-serif; background: #0b0f19; color: #d1d5db; margin: 0; }
-    main { max-width: 760px; margin: auto; padding: 16px; }
-    h1 { margin: 0 0 8px; font-size: 20px; color: #9ca3af; }
-    button { font: inherit; padding: 12px 16px; border: 0; border-radius: 8px; background: #1e293b; color: #e2e8f0; cursor: pointer; }
-    button:disabled { opacity: .35; cursor: not-allowed; }
-    #send { background: #14532d; }
-    #cfgBtn { background: #334155; font-size: 14px; padding: 8px 12px; }
-    textarea { width: 100%; min-height: 42vh; background: #111827; color: #e5e7eb; border: 1px solid #374151; border-radius: 8px; padding: 12px; font: inherit; resize: vertical; margin-top: 6px; }
-    input { width: 100%; background: #111827; color: #e5e7eb; border: 1px solid #374151; border-radius: 6px; padding: 10px; font: inherit; margin: 4px 0 10px; }
-    nav { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
-    #status { white-space: pre-wrap; color: #eab308; font-size: 15px; min-height: 1.4em; }
-    small { color: #818cf8; display: block; margin-top: 4px; }
-    #clock { font-size: 28px; font-variant-numeric: tabular-nums; color: #9ca3af; margin: 4px 0; }
-    #cfgBox { background: #161e2e; border: 1px solid #334155; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
-    .hidden { display: none; }
-    pre { white-space: pre-wrap; word-break: break-all; font-size: 13px; background: #111827; padding: 10px; border-radius: 8px; }
+    :root {
+      --bg-page: #f4f6f7;
+      --bg-card: #ffffff;
+      --bg-input: #f9fbfb;
+      --text-main: #1b2224;
+      --text-muted: #5a666a;
+      --border-color: #d5dde0;
+      --primary: #1f6f54;
+      --primary-hover: #185842;
+      --danger: #c93b3b;
+      --warning: #b87414;
+      --status-bg: #e9f2ef;
+      --radius: 14px;
+    }
+
+    /* 錄音期間：低亮度深色介面與全頁防誤觸 */
+    body.recording-mode {
+      --bg-page: #070809;
+      --bg-card: #0e1012;
+      --bg-input: #0a0c0d;
+      --text-main: #7d868a;
+      --text-muted: #4b5256;
+      --border-color: #1c2023;
+      --primary: #255746;
+      --danger: #7a2929;
+      --warning: #754c12;
+      --status-bg: #111517;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      touch-action: none;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100dvh;
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      overflow-x: hidden;
+      transition: background-color 0.25s ease, color 0.25s ease;
+    }
+
+    .app-shell {
+      width: 100%;
+      max-width: 720px;
+      margin: 0 auto;
+      padding: calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-height: 100dvh;
+    }
+
+    /* 頂部標題與連線設定區 */
+    .header-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+    }
+
+    .app-title {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    .app-subtitle {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .btn-config {
+      background: transparent;
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    body.recording-mode .btn-config {
+      opacity: 0.25;
+      pointer-events: none;
+    }
+
+    /* 內嵌連線設定面板（僅待機/異常時可展開） */
+    .config-panel {
+      display: none;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .config-panel.open {
+      display: flex;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .field-group label {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .field-group input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-input);
+      color: var(--text-main);
+      font-size: 0.95rem;
+    }
+
+    .config-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    /* 系統狀態與計時面板 */
+    .status-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .status-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .state-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--status-bg);
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+
+    .state-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--primary);
+    }
+
+    .state-dot.recording {
+      background: var(--danger);
+    }
+
+    .state-dot.warning {
+      background: var(--warning);
+    }
+
+    .timer-display {
+      font-variant-numeric: tabular-nums;
+      font-size: 1.45rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .alert-banner {
+      display: none;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 0.86rem;
+      line-height: 1.45;
+      background: rgba(201, 59, 59, 0.12);
+      border: 1px solid rgba(201, 59, 59, 0.35);
+      color: var(--danger);
+      word-break: break-word;
+    }
+
+    .alert-banner.info {
+      background: rgba(31, 111, 84, 0.12);
+      border-color: rgba(31, 111, 84, 0.35);
+      color: var(--primary);
+    }
+
+    .alert-banner.show {
+      display: block;
+    }
+
+    /* 錄音控制區 */
+    .control-area {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+
+    .btn-start {
+      width: 100%;
+      min-height: 58px;
+      border: none;
+      border-radius: 12px;
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 1.12rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .btn-start:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* 早期 iPhone 滑動解鎖風格停止控制項 */
+    .slide-track {
+      display: none;
+      position: relative;
+      width: 100%;
+      height: 62px;
+      background: #14181b;
+      border: 1px solid #262d32;
+      border-radius: 31px;
+      overflow: hidden;
+      touch-action: pan-x;
+    }
+
+    body.recording-mode .slide-track {
+      display: block;
+      pointer-events: auto;
+    }
+
+    body.recording-mode .btn-start {
+      display: none;
+    }
+
+    .slide-label {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding-left: 44px;
+      font-size: 0.98rem;
+      font-weight: 600;
+      color: #6b757a;
+      pointer-events: none;
+      letter-spacing: 0.05em;
+    }
+
+    .slide-thumb {
+      position: absolute;
+      top: 4px;
+      left: 4px;
+      width: 68px;
+      height: 52px;
+      border-radius: 26px;
+      background: #3a1d1d;
+      border: 1px solid #632f2f;
+      color: #b58989;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.2rem;
+      font-weight: 700;
+      cursor: grab;
+      touch-action: none;
+      transition: transform 0.2s ease;
+    }
+
+    .slide-thumb.dragging {
+      transition: none;
+      cursor: grabbing;
+    }
+
+    /* 文本顯示與編輯區塊 */
+    .editor-card {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      gap: 10px;
+    }
+
+    .editor-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.88rem;
+      color: var(--text-muted);
+    }
+
+    .record-textarea {
+      width: 100%;
+      flex: 1;
+      min-height: 230px;
+      resize: vertical;
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      background: var(--bg-input);
+      color: var(--text-main);
+      padding: 14px;
+      font-size: 1.05rem;
+      line-height: 1.65;
+      font-family: inherit;
+    }
+
+    .record-textarea:focus {
+      outline: 2px solid var(--primary);
+      outline-offset: -1px;
+    }
+
+    /* 錄音期間禁止編輯、選取與彈出鍵盤 */
+    body.recording-mode .record-textarea {
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-select: none;
+      color: #6b7478;
+    }
+
+    /* 底部確認寫入區 */
+    .submit-area {
+      display: flex;
+      gap: 10px;
+    }
+
+    .btn-clear {
+      min-height: 54px;
+      padding: 0 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card);
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-save {
+      flex: 1;
+      min-height: 54px;
+      border: none;
+      border-radius: 12px;
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 1.08rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-save:disabled,
+    .btn-clear:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    /* 全頁防誤觸遮罩（僅讓滑動停止軌道穿透） */
+    .touch-shield {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: transparent;
+    }
+
+    body.recording-mode .touch-shield {
+      display: block;
+    }
+
+    body.recording-mode .control-area {
+      position: relative;
+      z-index: 60;
+    }
   </style>
 </head>
 <body>
-<main>
-  <div style="display:flex;justify-content:space-between;align-items:center;">
-    <h1>VoiceLog</h1>
-    <button id="cfgBtn" type="button">連線設定</button>
-  </div>
+  <!-- 全頁防誤觸透明護盾 -->
+  <div id="touchShield" class="touch-shield" aria-hidden="true"></div>
 
-  <div id="cfgBox" class="hidden">
-    <label for="gasUrl">GAS Web App 網址（/exec 結尾）</label>
-    <input id="gasUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec">
-    <label for="apiToken">存取金鑰（API_TOKEN）</label>
-    <input id="apiToken" type="password" placeholder="請輸入 GAS 設定的 API_TOKEN">
-    <button id="saveCfg" type="button">儲存連線設定</button>
-  </div>
+  <main class="app-shell">
+    <!-- 系統標題與後端設定 -->
+    <header class="header-bar">
+      <div>
+        <h1 class="app-title">東寶牧場｜語音記錄系統</h1>
+        <div class="app-subtitle" id="sessionInfo">V1.0 單向語音採集工具</div>
+      </div>
+      <button type="button" class="btn-config" id="btnToggleConfig">連線設定</button>
+    </header>
 
-  <div id="status">初始化中</div>
-  <div id="clock">00:00:00</div>
+    <!-- GAS 網址與存取密碼設定面板 -->
+    <section class="config-panel" id="configPanel">
+      <div class="field-group">
+        <label for="gasUrlInput">Google Apps Script Web App 網址</label>
+        <input type="url" id="gasUrlInput" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />
+      </div>
+      <div class="field-group">
+        <label for="accessTokenInput">存取密碼（選填，需與後端 ACCESS_TOKEN 一致）</label>
+        <input type="password" id="accessTokenInput" placeholder="若後端未設定可留空" autocomplete="off" />
+      </div>
+      <div class="config-actions">
+        <button type="button" class="btn-config" id="btnSaveConfig">儲存設定</button>
+      </div>
+    </section>
 
-  <nav>
-    <button id="start" disabled>開始錄音</button>
-    <button id="stop" disabled>停止錄音</button>
-    <button id="check">檢查設定</button>
-  </nav>
+    <!-- 狀態與計時面板 -->
+    <section class="status-card">
+      <div class="status-top">
+        <div class="state-badge">
+          <span class="state-dot" id="stateDot"></span>
+          <span id="stateText">待機中</span>
+        </div>
+        <div class="timer-display" id="timerDisplay">00:00:00</div>
+      </div>
+      <div class="meta-row">
+        <span id="networkStatus">網路：正常</span>
+        <span id="wakeLockStatus">螢幕喚醒：未啟用</span>
+        <span id="queueStatus">待處理分段：0</span>
+      </div>
+      <div class="alert-banner" id="alertBanner"></div>
+    </section>
 
-  <label for="notes">暫存工作紀錄（可直接修改）</label>
-  <textarea id="notes" disabled></textarea>
-  <small id="pending"></small>
+    <!-- 錄音控制區塊 -->
+    <section class="control-area">
+      <button type="button" class="btn-start" id="btnStartRecord">開始錄音</button>
 
-  <nav>
-    <button id="send" disabled>確認送出至試算表</button>
-  </nav>
+      <!-- 滑動停止錄音控制項 -->
+      <div class="slide-track" id="slideTrack" role="slider" aria-label="向右滑動停止錄音" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="slide-label">向右滑動到底停止錄音 &rarr;</div>
+        <div class="slide-thumb" id="slideThumb">&raquo;</div>
+      </div>
+    </section>
 
-  <pre id="result" role="status"></pre>
-</main>
+    <!-- 文本顯示與人工編輯區 -->
+    <section class="editor-card">
+      <div class="editor-header">
+        <span id="editorHint">工作紀錄文本（非錄音狀態可自由編輯）</span>
+        <span id="charCount">0 字</span>
+      </div>
+      <textarea
+        id="recordContent"
+        class="record-textarea"
+        placeholder="點擊「開始錄音」口述工作內容，系統將每 30 秒自動辨識並整理至此處..."
+      ></textarea>
+    </section>
 
-<script>
-'use strict';
-const $ = id => document.getElementById(id);
+    <!-- 確認寫入操作區 -->
+    <section class="submit-area">
+      <button type="button" class="btn-clear" id="btnRetryQueue" style="display:none;">重試未處理音訊</button>
+      <button type="button" class="btn-save" id="btnSaveSheet" disabled>確認寫入 Google Sheets</button>
+    </section>
+  </main>
 
-function getCfg() {
-  return {
-    url: (localStorage.getItem('vl_gas_url') || '').trim(),
-    token: (localStorage.getItem('vl_api_token') || '').trim()
-  };
-}
+  <script>
+    (function () {
+      'use strict';
 
-async function rpc(action, payload = {}) {
-  const { url, token } = getCfg();
-  if (!url || !token) {
-    $('cfgBox').classList.remove('hidden');
-    throw Error('請先設定 GAS 網址與存取金鑰');
-  }
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action, token, payload })
-  });
-  if (!res.ok) throw Error('HTTP 連線錯誤 ' + res.status);
-  const json = await res.json();
-  if (!json.ok) throw Error(json.error || '後端執行錯誤');
-  return json.data;
-}
+      // ==========================================
+      // 1. 系統常數與規格參數（V1.0）
+      // ==========================================
+      const SEGMENT_INTERVAL_MS = 30 * 1000;          // 初始分段時間：30 秒
+      const MAX_RECORDING_MS = 9 * 60 * 60 * 1000;    // 最長錄音時間：9 小時
+      const DB_NAME = 'DongbaoVoiceLogDB_V1';
+      const DB_VERSION = 1;
+      const STORE_SEGMENTS = 'audio_segments';
+      const STORE_DRAFT = 'draft_state';
+      const STORAGE_GAS_URL = 'dongbao_v1_gas_url';
+      const STORAGE_TOKEN = 'dongbao_v1_access_token';
 
-let db, state = { notes: '', raw: [], asked: [], batch: null }, running = false, recognition = null, stream = null, wake = null, audio = null, healthy = false, started = 0, lastSound = 0, lastClean = 0, cleaning = false, asking = false, speaking = false, restart = null, saveChain = Promise.resolve(), sending = false;
-
-function status(t) { $('status').textContent = t; }
-
-function save() {
-  const snapshot = JSON.parse(JSON.stringify(state));
-  saveChain = saveChain.catch(() => {}).then(() => new Promise((ok, no) => {
-    const tx = db.transaction('data', 'readwrite');
-    tx.objectStore('data').put(snapshot, 'current');
-    tx.oncomplete = ok;
-    tx.onerror = () => no(tx.error);
-    tx.onabort = () => no(tx.error);
-  }));
-  saveChain.catch(e => status('暫存失敗：' + e.message));
-  return saveChain;
-}
-
-function refresh() {
-  $('pending').textContent = '待整理片段：' + state.raw.length;
-  $('send').disabled = running || cleaning || sending || !!state.raw.length || (!state.notes.trim() && !state.batch);
-  $('start').disabled = running || sending || !!state.batch;
-  $('stop').disabled = !running;
-  $('notes').disabled = sending || !!state.batch;
-}
-
-function openDB() {
-  return new Promise((ok, no) => {
-    const q = indexedDB.open('VoiceLog', 1);
-    q.onupgradeneeded = () => q.result.createObjectStore('data');
-    q.onerror = () => no(q.error);
-    q.onsuccess = () => {
-      db = q.result;
-      const r = db.transaction('data').objectStore('data').get('current');
-      r.onsuccess = () => { if (r.result) state = r.result; ok(); };
-      r.onerror = () => no(r.error);
-    };
-  });
-}
-
-function beep(bad = false) {
-  if (!audio || audio.state !== 'running') return;
-  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
-  o.frequency.value = bad ? 320 : 880;
-  g.gain.setValueAtTime(.0001, t);
-  g.gain.exponentialRampToValueAtTime(bad ? .09 : .025, t + .015);
-  g.gain.exponentialRampToValueAtTime(.0001, t + .16);
-  o.connect(g);
-  g.connect(audio.destination);
-  o.start(t);
-  o.stop(t + .17);
-}
-
-function alarm(t) { healthy = false; status(t); beep(true); }
-
-async function holdWake() {
-  try {
-    if (navigator.wakeLock && running) wake = await navigator.wakeLock.request('screen');
-  } catch (e) {
-    status('無法保持螢幕喚醒，請勿鎖屏');
-  }
-}
-
-function listen() {
-  if (!running || speaking) return;
-  const R = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!R) { alarm('瀏覽器不支援語音辨識'); return; }
-  const r = new R();
-  recognition = r;
-  r.lang = 'zh-TW';
-  r.continuous = true;
-  r.interimResults = false;
-  r.onstart = () => { healthy = true; status('語音辨識已啟動（請保持前景）'); };
-  r.onaudiostart = () => { healthy = true; };
-  r.onresult = e => {
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      if (!e.results[i].isFinal) continue;
-      const text = e.results[i][0].transcript.trim();
-      if (!text) continue;
-      state.raw.push({
-        id: crypto.randomUUID(),
-        time: new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }),
-        text
-      });
-    }
-    save();
-    refresh();
-    ask();
-  };
-  r.onerror = e => {
-    alarm('辨識異常：' + e.error);
-    if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error)) stop();
-  };
-  r.onend = () => {
-    if (recognition !== r) return;
-    healthy = false;
-    if (running && !speaking) {
-      alarm('辨識中斷，正在重連');
-      restart = setTimeout(listen, 800);
-    }
-  };
-  try {
-    r.start();
-  } catch (e) {
-    alarm(e.message);
-    restart = setTimeout(listen, 1500);
-  }
-}
-
-let inspected = new Set();
-async function ask() {
-  if (asking || !running || speaking) return;
-  const fresh = state.raw.filter(x => !inspected.has(x.id));
-  if (!fresh.length) return;
-  asking = true;
-  try {
-    const a = await rpc('inspectSpeech', {
-      newSpeech: fresh,
-      context: state.notes,
-      recent: state.raw.slice(-12),
-      asked: state.asked
-    });
-    fresh.forEach(x => inspected.add(x.id));
-    if (running && a.question && a.eventKey && !state.asked.includes(a.eventKey)) {
-      state.asked.push(a.eventKey);
-      await save();
-      speaking = true;
-      healthy = false;
-      if (recognition) recognition.stop();
-      const u = new SpeechSynthesisUtterance(a.question);
-      u.lang = 'zh-TW';
-      const finish = () => {
-        if (!speaking) return;
-        speaking = false;
-        if (running) listen();
+      // 系統七大狀態定義（第 13 節）
+      const STATES = {
+        IDLE: 'IDLE',               // 狀態一：待機
+        RECORDING: 'RECORDING',     // 狀態二：錄音中
+        FINALIZING: 'FINALIZING',   // 狀態三：收尾處理中
+        CONFIRMING: 'CONFIRMING',   // 狀態四：待確認
+        SAVING: 'SAVING',           // 狀態五：寫入中
+        SAVED: 'SAVED',             // 狀態六：寫入成功
+        ERROR: 'ERROR'              // 狀態七：異常
       };
-      u.onend = finish;
-      u.onerror = finish;
-      speechSynthesis.speak(u);
-      setTimeout(() => { if (speaking) { speechSynthesis.cancel(); finish(); } }, 15000);
-    }
-  } catch (e) {
-    status('追問服務異常：' + e.message);
-  } finally {
-    asking = false;
-    if (running && state.raw.some(x => !inspected.has(x.id))) setTimeout(ask, 2000);
-  }
-}
 
-async function clean() {
-  if (cleaning || !state.raw.length) return;
-  cleaning = true;
-  refresh();
-  const batch = state.raw.slice();
-  try {
-    const a = await rpc('cleanText', { existing: state.notes, newSpeech: batch });
-    if (typeof a.text !== 'string') throw Error('整理格式錯誤');
-    const ids = new Set(batch.map(x => x.id));
-    state.notes = [state.notes, a.text.trim()].filter(Boolean).join('\n');
-    state.raw = state.raw.filter(x => !ids.has(x.id));
-    $('notes').value = state.notes;
-    await save();
-    lastClean = Date.now();
-    status(running ? '錄音中，已整理' : '已整理，可確認送出');
-  } catch (e) {
-    status('整理失敗，原始文字保留：' + e.message);
-  } finally {
-    cleaning = false;
-    refresh();
-  }
-}
+      // ==========================================
+      // 2. DOM 元素參照
+      // ==========================================
+      const el = {
+        body: document.body,
+        touchShield: document.getElementById('touchShield'),
+        sessionInfo: document.getElementById('sessionInfo'),
+        btnToggleConfig: document.getElementById('btnToggleConfig'),
+        configPanel: document.getElementById('configPanel'),
+        gasUrlInput: document.getElementById('gasUrlInput'),
+        accessTokenInput: document.getElementById('accessTokenInput'),
+        btnSaveConfig: document.getElementById('btnSaveConfig'),
+        stateDot: document.getElementById('stateDot'),
+        stateText: document.getElementById('stateText'),
+        timerDisplay: document.getElementById('timerDisplay'),
+        networkStatus: document.getElementById('networkStatus'),
+        wakeLockStatus: document.getElementById('wakeLockStatus'),
+        queueStatus: document.getElementById('queueStatus'),
+        alertBanner: document.getElementById('alertBanner'),
+        btnStartRecord: document.getElementById('btnStartRecord'),
+        slideTrack: document.getElementById('slideTrack'),
+        slideThumb: document.getElementById('slideThumb'),
+        editorHint: document.getElementById('editorHint'),
+        charCount: document.getElementById('charCount'),
+        recordContent: document.getElementById('recordContent'),
+        btnRetryQueue: document.getElementById('btnRetryQueue'),
+        btnSaveSheet: document.getElementById('btnSaveSheet')
+      };
 
-async function start() {
-  if (running) return;
-  const { url, token } = getCfg();
-  if (!url || !token) {
-    $('cfgBox').classList.remove('hidden');
-    alarm('請先填寫 GAS 網址與存取金鑰');
-    return;
-  }
-  try {
-    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-    await audio.resume();
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    running = true;
-    started = lastSound = lastClean = Date.now();
-    await holdWake();
-    listen();
-    refresh();
-  } catch (e) {
-    alarm('無法啟動：' + e.message);
-  }
-}
+      // ==========================================
+      // 3. 應用程式執行期狀態
+      // ==========================================
+      let appState = STATES.IDLE;
+      let db = null;
+      let mediaStream = null;
+      let activeRecorder = null;
+      let selectedMimeType = '';
+      let isRecording = false;
+      let segmentTimerId = null;
+      let clockTimerId = null;
+      let wakeLockSentinel = null;
 
-async function stop() {
-  running = false;
-  healthy = false;
-  clearTimeout(restart);
-  speechSynthesis.cancel();
-  speaking = false;
-  if (recognition) { try { recognition.stop(); } catch (e) {} }
-  if (stream) stream.getTracks().forEach(t => t.stop());
-  if (wake) try { await wake.release(); } catch (e) {}
-  status('已停止，正在整理');
-  refresh();
-  await new Promise(r => setTimeout(r, 1200));
-  await clean();
-  refresh();
-}
+      let currentSession = {
+        recordId: '',
+        recordDate: '',
+        startTime: '',
+        endTime: '',
+        startTimestamp: 0,
+        nextSeq: 1
+      };
 
-async function send() {
-  if (sending || running || cleaning || state.raw.length) return;
-  sending = true;
-  refresh();
-  try {
-    if (!state.batch) {
-      const p = await rpc('prepareRecords', state.notes);
-      if (!Array.isArray(p.records) || !p.records.length) throw Error('沒有可寫入的紀錄');
-      state.batch = { id: crypto.randomUUID(), records: p.records };
-      await save();
-    }
-    const b = state.batch;
-    if (!confirm('確認寫入 ' + b.records.length + ' 筆正式紀錄？\n' + JSON.stringify(b.records, null, 2))) {
-      state.batch = null;
-      await save();
-      return;
-    }
-    const result = await rpc('commitRecords', { batchId: b.id, records: b.records });
-    $('result').textContent = JSON.stringify(result, null, 2);
-    if (result.length === b.records.length && result.every(x => x.ok)) {
-      state = { notes: '', raw: [], asked: [], batch: null };
-      $('notes').value = '';
-      await save();
-      status('全部寫入成功');
-    } else {
-      status('部分失敗：保留批次，重試不會重寫已確認成功的項目');
-    }
-  } catch (e) {
-    status('送出失敗：' + e.message);
-  } finally {
-    sending = false;
-    refresh();
-  }
-}
+      let segmentResults = new Map(); // seq -> { transcript, organizedText, done }
+      let isProcessingQueue = false;
+      let draftSaveDebounce = null;
 
-$('cfgBtn').onclick = () => $('cfgBox').classList.toggle('hidden');
-$('saveCfg').onclick = () => {
-  localStorage.setItem('vl_gas_url', $('gasUrl').value.trim());
-  localStorage.setItem('vl_api_token', $('apiToken').value.trim());
-  $('cfgBox').classList.add('hidden');
-  status('連線設定已儲存，請點擊「檢查設定」測試');
-};
+      // ==========================================
+      // 4. 時區與格式工具（統一 Asia/Taipei）
+      // ==========================================
+      function getTaipeiParts(dateObj) {
+        const d = dateObj || new Date();
+        const formatter = new Intl.DateTimeFormat('sv-SE', {
+          timeZone: 'Asia/Taipei',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false
+        });
+        const str = formatter.format(d); // "YYYY-MM-DD HH:mm:ss"
+        const [datePart, timePart] = str.split(' ');
+        return { datePart, timePart, full: str };
+      }
 
-$('notes').oninput = () => { state.notes = $('notes').value; save(); refresh(); };
-$('start').onclick = start;
-$('stop').onclick = stop;
-$('send').onclick = send;
-$('check').onclick = async () => {
-  try {
-    status('檢查連線中...');
-    const res = await rpc('checkSetup');
-    $('result').textContent = JSON.stringify(res, null, 2);
-    status('連線正常');
-  } catch (e) {
-    status('檢查失敗：' + e.message);
-  }
-};
+      function generateRecordId() {
+        const { datePart, timePart } = getTaipeiParts(new Date());
+        const compact = (datePart + timePart).replace(/[-:]/g, '');
+        const rand = Math.random().toString(36).substring(2, 7).toUpperCase();
+        return 'DB-' + compact + '-' + rand;
+      }
 
-document.addEventListener('visibilitychange', () => {
-  if (running) {
-    if (document.hidden) alarm('網頁進入背景，錄音可能中斷');
-    else holdWake();
-  }
-});
+      function formatDuration(ms) {
+        const totalSec = Math.max(0, Math.floor(ms / 1000));
+        const h = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+        const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+        const s = String(totalSec % 60).padStart(2, '0');
+        return `${h}:${m}:${s}`;
+      }
 
-setInterval(() => {
-  if (!running) return;
-  const now = Date.now(), sec = Math.floor((now - started) / 1000);
-  $('clock').textContent = [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60].map(x => String(x).padStart(2, '0')).join(':');
-  if (now - lastSound >= 30000) {
-    lastSound = now;
-    if (healthy && !speaking && stream?.getAudioTracks().some(t => t.readyState === 'live' && !t.muted) && !document.hidden) beep();
-    else if (!speaking) alarm('錄音狀態無法確認');
-  }
-  if (now - lastClean >= 600000 && !cleaning) {
-    lastClean = now;
-    clean();
-  }
-}, 1000);
+      function blobToBase64(blob) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const res = String(reader.result || '');
+            const commaIdx = res.indexOf(',');
+            resolve(commaIdx !== -1 ? res.slice(commaIdx + 1) : res);
+          };
+          reader.onerror = () => reject(new Error('音訊轉碼失敗'));
+          reader.readAsDataURL(blob);
+        });
+      }
 
-const initCfg = getCfg();
-$('gasUrl').value = initCfg.url;
-$('apiToken').value = initCfg.token;
-if (!initCfg.url || !initCfg.token) $('cfgBox').classList.remove('hidden');
+      // ==========================================
+      // 5. IndexedDB 本機音訊與草稿暫存（第 4.5 / 9 節）
+      // ==========================================
+      function initDB() {
+        return new Promise((resolve, reject) => {
+          const req = indexedDB.open(DB_NAME, DB_VERSION);
+          req.onupgradeneeded = (event) => {
+            const database = event.target.result;
+            if (!database.objectStoreNames.contains(STORE_SEGMENTS)) {
+              const store = database.createObjectStore(STORE_SEGMENTS, { keyPath: 'segmentId' });
+              store.createIndex('seq', 'seq', { unique: false });
+            }
+            if (!database.objectStoreNames.contains(STORE_DRAFT)) {
+              database.createObjectStore(STORE_DRAFT, { keyPath: 'id' });
+            }
+          };
+          req.onsuccess = () => {
+            db = req.result;
+            resolve(db);
+          };
+          req.onerror = () => reject(req.error);
+        });
+      }
 
-openDB().then(() => {
-  $('notes').value = state.notes;
-  status(initCfg.url && initCfg.token ? '待命' : '請先點擊右上角「連線設定」填入網址與金鑰');
-  refresh();
-  if (state.raw.length) clean();
-}).catch(e => status('無法開啟本機暫存：' + e.message));
-</script>
+      function idbPut(storeName, value) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(storeName, 'readwrite');
+          tx.objectStore(storeName).put(value);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+
+      function idbDelete(storeName, key) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(storeName, 'readwrite');
+          tx.objectStore(storeName).delete(key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+
+      function idbGet(storeName, key) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(storeName, 'readonly');
+          const req = tx.objectStore(storeName).get(key);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      function idbGetAllSegments() {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(STORE_SEGMENTS, 'readonly');
+          const req = tx.objectStore(STORE_SEGMENTS).getAll();
+          req.onsuccess = () => {
+            const list = req.result || [];
+            list.sort((a, b) => a.seq - b.seq);
+            resolve(list);
+          };
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      function idbClearAll() {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction([STORE_SEGMENTS, STORE_DRAFT], 'readwrite');
+          tx.objectStore(STORE_SEGMENTS).clear();
+          tx.objectStore(STORE_DRAFT).clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+
+      async function persistDraftNow() {
+        if (!db) return;
+        const payload = {
+          id: 'current_draft',
+          session: currentSession,
+          content: el.recordContent.value,
+          segmentResults: Array.from(segmentResults.entries()),
+          updatedAt: Date.now()
+        };
+        await idbPut(STORE_DRAFT, payload);
+      }
+
+      function scheduleDraftSave() {
+        clearTimeout(draftSaveDebounce);
+        draftSaveDebounce = setTimeout(() => {
+          persistDraftNow().catch(() => {});
+        }, 400);
+      }
+
+      // ==========================================
+      // 6. UI 狀態機與全頁防誤觸控制（第 5 / 13 節）
+      // ==========================================
+      function setSystemState(newState, message, isInfo) {
+        appState = newState;
+        el.stateDot.className = 'state-dot';
+
+        switch (newState) {
+          case STATES.IDLE:
+            el.stateText.textContent = '待機中';
+            el.body.classList.remove('recording-mode');
+            el.recordContent.readOnly = false;
+            el.btnStartRecord.disabled = false;
+            el.btnSaveSheet.disabled = el.recordContent.value.trim().length === 0;
+            el.editorHint.textContent = '工作紀錄文本（非錄音狀態可自由編輯）';
+            break;
+
+          case STATES.RECORDING:
+            el.stateText.textContent = '錄音中（防誤觸鎖定）';
+            el.stateDot.classList.add('recording');
+            el.body.classList.add('recording-mode');
+            el.configPanel.classList.remove('open');
+            el.recordContent.blur();
+            el.recordContent.readOnly = true;
+            el.btnStartRecord.disabled = true;
+            el.btnSaveSheet.disabled = true;
+            el.editorHint.textContent = '錄音期間唯讀：AI 即時整理更新中';
+            resetSlideThumb();
+            break;
+
+          case STATES.FINALIZING:
+            el.stateText.textContent = '收尾處理中...';
+            el.stateDot.classList.add('warning');
+            el.body.classList.remove('recording-mode');
+            el.recordContent.readOnly = true;
+            el.btnStartRecord.disabled = true;
+            el.btnSaveSheet.disabled = true;
+            el.editorHint.textContent = '正在完成剩餘音訊辨識與文本整理，請稍候...';
+            break;
+
+          case STATES.CONFIRMING:
+            el.stateText.textContent = '待確認（可編輯）';
+            el.body.classList.remove('recording-mode');
+            el.recordContent.readOnly = false;
+            el.btnStartRecord.disabled = false;
+            el.btnSaveSheet.disabled = el.recordContent.value.trim().length === 0;
+            el.editorHint.textContent = '請檢視並修改文本，確認無誤後寫入 Google Sheets';
+            break;
+
+          case STATES.SAVING:
+            el.stateText.textContent = '寫入 Google Sheets 中...';
+            el.stateDot.classList.add('warning');
+            el.recordContent.readOnly = true;
+            el.btnStartRecord.disabled = true;
+            el.btnSaveSheet.disabled = true;
+            break;
+
+          case STATES.SAVED:
+            el.stateText.textContent = '寫入成功';
+            el.body.classList.remove('recording-mode');
+            el.recordContent.readOnly = false;
+            el.btnStartRecord.disabled = false;
+            el.btnSaveSheet.disabled = true;
+            break;
+
+          case STATES.ERROR:
+            el.stateText.textContent = '異常（請檢查提示）';
+            el.stateDot.classList.add('warning');
+            el.body.classList.remove('recording-mode');
+            el.recordContent.readOnly = false;
+            el.btnStartRecord.disabled = false;
+            el.btnSaveSheet.disabled = el.recordContent.value.trim().length === 0;
+            break;
+        }
+
+        if (message) {
+          showBanner(message, Boolean(isInfo));
+        } else if (newState !== STATES.ERROR) {
+          hideBanner();
+        }
+      }
+
+      function showBanner(msg, isInfo) {
+        el.alertBanner.textContent = msg;
+        el.alertBanner.className = 'alert-banner show' + (isInfo ? ' info' : '');
+      }
+
+      function hideBanner() {
+        el.alertBanner.className = 'alert-banner';
+        el.alertBanner.textContent = '';
+      }
+
+      function updateCharCount() {
+        const len = el.recordContent.value.length;
+        el.charCount.textContent = len + ' 字';
+        if (appState === STATES.IDLE || appState === STATES.CONFIRMING || appState === STATES.ERROR) {
+          el.btnSaveSheet.disabled = el.recordContent.value.trim().length === 0;
+        }
+      }
+
+      // 全頁防誤觸事件攔截（第 5.1 節）
+      function bindAntiMistouchGuards() {
+        el.touchShield.addEventListener('touchstart', (e) => {
+          if (isRecording) e.preventDefault();
+        }, { passive: false });
+
+        el.touchShield.addEventListener('touchmove', (e) => {
+          if (isRecording) e.preventDefault();
+        }, { passive: false });
+
+        document.addEventListener('contextmenu', (e) => {
+          if (isRecording) e.preventDefault();
+        });
+
+        document.addEventListener('copy', (e) => {
+          if (isRecording) e.preventDefault();
+        });
+
+        el.recordContent.addEventListener('focus', () => {
+          if (isRecording) {
+            el.recordContent.blur();
+          }
+        });
+      }
+
+      // ==========================================
+      // 7. 螢幕保持喚醒機制（第 6 節）
+      // ==========================================
+      async function requestWakeLock() {
+        if (!('wakeLock' in navigator)) {
+          el.wakeLockStatus.textContent = '螢幕喚醒：瀏覽器不支援';
+          return;
+        }
+        try {
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          el.wakeLockStatus.textContent = '螢幕喚醒：已鎖定恆亮';
+          wakeLockSentinel.addEventListener('release', () => {
+            if (isRecording) {
+              el.wakeLockStatus.textContent = '螢幕喚醒：已中斷（請保持前景）';
+            } else {
+              el.wakeLockStatus.textContent = '螢幕喚醒：未啟用';
+            }
+          });
+        } catch (err) {
+          el.wakeLockStatus.textContent = '螢幕喚醒：啟用失敗';
+        }
+      }
+
+      async function releaseWakeLock() {
+        if (wakeLockSentinel) {
+          try {
+            await wakeLockSentinel.release();
+          } catch (_) {}
+          wakeLockSentinel = null;
+        }
+        el.wakeLockStatus.textContent = '螢幕喚醒：未啟用';
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && isRecording) {
+          requestWakeLock();
+        }
+      });
+
+      // ==========================================
+      // 8. 音訊錄製與獨立分段引擎（第 4 節）
+      // ==========================================
+      function detectSupportedMimeType() {
+        const candidates = [
+          'audio/mp4',
+          'audio/webm;codecs=opus',
+          'audio/webm',
+          'audio/aac',
+          'audio/ogg;codecs=opus'
+        ];
+        if (typeof MediaRecorder === 'undefined') return '';
+        for (const type of candidates) {
+          if (MediaRecorder.isTypeSupported(type)) {
+            return type;
+          }
+        }
+        return '';
+      }
+
+      async function startRecording() {
+        const gasUrl = (localStorage.getItem(STORAGE_GAS_URL) || '').trim();
+        if (!gasUrl) {
+          el.configPanel.classList.add('open');
+          showBanner('請先設定 Google Apps Script Web App 網址再開始錄音。', false);
+          return;
+        }
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          setSystemState(STATES.ERROR, '此瀏覽器不支援麥克風錄音 API，請使用 iOS Safari 或最新版 Chrome。');
+          return;
+        }
+
+        try {
+          mediaStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true
+            }
+          });
+        } catch (err) {
+          setSystemState(STATES.ERROR, '無法取得麥克風或藍牙耳機權限：' + (err.message || '權限遭拒絕'));
+          return;
+        }
+
+        // 監聽音訊軌道意外中斷（例如藍牙耳機斷線或系統搶佔麥克風）
+        const audioTrack = mediaStream.getAudioTracks()[0];
+        if (audioTrack) {
+          audioTrack.addEventListener('ended', () => {
+            if (isRecording) {
+              handleUnexpectedMicStop('偵測到麥克風或藍牙耳機連線中斷，系統已自動停止錄音並保存目前進度。');
+            }
+          });
+        }
+
+        selectedMimeType = detectSupportedMimeType();
+
+        // 若為全新工作階段（無既有草稿 ID），初始化工作階段資訊
+        if (!currentSession.recordId) {
+          const nowParts = getTaipeiParts(new Date());
+          currentSession = {
+            recordId: generateRecordId(),
+            recordDate: nowParts.datePart,
+            startTime: nowParts.timePart,
+            endTime: '',
+            startTimestamp: Date.now(),
+            nextSeq: 1
+          };
+        } else if (!currentSession.startTimestamp) {
+          currentSession.startTimestamp = Date.now();
+        }
+
+        el.sessionInfo.textContent = '單號：' + currentSession.recordId;
+        isRecording = true;
+        setSystemState(STATES.RECORDING, '');
+        await requestWakeLock();
+        await persistDraftNow();
+
+        // 啟動計時器與九小時上限監控（第 4.3 節）
+        clockTimerId = setInterval(() => {
+          const elapsed = Date.now() - currentSession.startTimestamp;
+          el.timerDisplay.textContent = formatDuration(elapsed);
+          if (elapsed >= MAX_RECORDING_MS && isRecording) {
+            stopRecording(true);
+          }
+        }, 500);
+
+        // 啟動第一段獨立錄音切片
+        startNextSegmentRecorder();
+      }
+
+      /**
+       * 每 30 秒執行一次獨立錄音切片（stop 後立即開新實例），
+       * 確保每一段音訊檔皆具備完整容器標頭，可由 Gemini API 獨立解碼。
+       */
+      function startNextSegmentRecorder() {
+        if (!isRecording || !mediaStream) return;
+
+        const seq = currentSession.nextSeq++;
+        const segmentId = currentSession.recordId + '-S' + String(seq).padStart(4, '0');
+        const createdAt = Date.now();
+        const chunks = [];
+
+        try {
+          activeRecorder = selectedMimeType
+            ? new MediaRecorder(mediaStream, { mimeType: selectedMimeType })
+            : new MediaRecorder(mediaStream);
+        } catch (err) {
+          handleUnexpectedMicStop('錄音器啟動失敗：' + err.message);
+          return;
+        }
+
+        activeRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) {
+            chunks.push(e.data);
+          }
+        };
+
+        activeRecorder.onerror = () => {
+          if (isRecording) {
+            handleUnexpectedMicStop('錄音過程發生硬體或瀏覽器編碼異常。');
+          }
+        };
+
+        activeRecorder.onstop = async () => {
+          const actualMime = (activeRecorder && activeRecorder.mimeType) || selectedMimeType || 'audio/webm';
+          const blob = new Blob(chunks, { type: actualMime });
+
+          if (blob.size > 0) {
+            segmentResults.set(seq, { transcript: '', organizedText: '', done: false });
+            await idbPut(STORE_SEGMENTS, {
+              segmentId,
+              recordId: currentSession.recordId,
+              seq,
+              createdAt,
+              mimeType: actualMime,
+              blob
+            });
+            updateQueueCounter();
+            processSegmentQueue();
+          }
+
+          // 若仍在錄音狀態，無縫啟動下一段錄音
+          if (isRecording && mediaStream && mediaStream.active) {
+            startNextSegmentRecorder();
+          }
+        };
+
+        activeRecorder.start();
+
+        // 設定 30 秒切分定時器
+        clearTimeout(segmentTimerId);
+        segmentTimerId = setTimeout(() => {
+          if (isRecording && activeRecorder && activeRecorder.state === 'recording') {
+            activeRecorder.stop();
+          }
+        }, SEGMENT_INTERVAL_MS);
+      }
+
+      async function handleUnexpectedMicStop(reasonMsg) {
+        isRecording = false;
+        clearTimeout(segmentTimerId);
+        clearInterval(clockTimerId);
+        const nowParts = getTaipeiParts(new Date());
+        currentSession.endTime = nowParts.timePart;
+
+        if (activeRecorder && activeRecorder.state === 'recording') {
+          try { activeRecorder.stop(); } catch (_) {}
+        }
+        if (mediaStream) {
+          mediaStream.getTracks().forEach((t) => t.stop());
+          mediaStream = null;
+        }
+        await releaseWakeLock();
+        await persistDraftNow();
+        await processSegmentQueue();
+        setSystemState(STATES.ERROR, reasonMsg);
+      }
+
+      async function stopRecording(isAutoMaxLimit) {
+        if (!isRecording) return;
+        isRecording = false;
+
+        clearTimeout(segmentTimerId);
+        clearInterval(clockTimerId);
+
+        const nowParts = getTaipeiParts(new Date());
+        currentSession.endTime = nowParts.timePart;
+
+        setSystemState(
+          STATES.FINALIZING,
+          isAutoMaxLimit ? '已達九小時單次錄音上限，系統自動停止並處理剩餘音訊...' : ''
+        );
+
+        await releaseWakeLock();
+
+        // 停止最後一段錄音器（觸發 onstop 將最後一段寫入 IndexedDB）
+        if (activeRecorder && activeRecorder.state === 'recording') {
+          await new Promise((resolve) => {
+            const origOnStop = activeRecorder.onstop;
+            activeRecorder.onstop = async (e) => {
+              if (origOnStop) await origOnStop(e);
+              resolve();
+            };
+            activeRecorder.stop();
+          });
+        }
+
+        if (mediaStream) {
+          mediaStream.getTracks().forEach((t) => t.stop());
+          mediaStream = null;
+        }
+
+        await persistDraftNow();
+        await processSegmentQueue();
+
+        // 檢查是否仍有未處理完成的音訊分段（第 5.2 節）
+        const remaining = await idbGetAllSegments();
+        if (remaining.length > 0) {
+          el.btnRetryQueue.style.display = 'inline-block';
+          setSystemState(
+            STATES.ERROR,
+            `尚有 ${remaining.length} 段音訊未完成辨識（可能因網路中斷），請確認連線後點擊「重試未處理音訊」，勿將目前文本視為完整紀錄。`
+          );
+        } else {
+          el.btnRetryQueue.style.display = 'none';
+          setSystemState(
+            STATES.CONFIRMING,
+            isAutoMaxLimit ? '已達九小時上限並完成所有音訊整理，請人工確認後寫入。' : '錄音已停止並完成整理，請確認文本內容。',
+            true
+          );
+        }
+      }
+
+      // ==========================================
+      // 9. 滑動停止錄音手勢控制（第 4.2 節）
+      // ==========================================
+      let slideDragging = false;
+      let slideStartX = 0;
+      let slideCurrentX = 0;
+
+      function getMaxSlideDistance() {
+        return Math.max(1, el.slideTrack.clientWidth - el.slideThumb.offsetWidth - 8);
+      }
+
+      function resetSlideThumb() {
+        slideDragging = false;
+        slideCurrentX = 0;
+        el.slideThumb.classList.remove('dragging');
+        el.slideThumb.style.transform = 'translateX(0px)';
+        el.slideTrack.setAttribute('aria-valuenow', '0');
+      }
+
+      function initSlideToStop() {
+        const onStart = (clientX) => {
+          if (!isRecording) return;
+          slideDragging = true;
+          slideStartX = clientX - slideCurrentX;
+          el.slideThumb.classList.add('dragging');
+        };
+
+        const onMove = (clientX) => {
+          if (!slideDragging || !isRecording) return;
+          const maxDist = getMaxSlideDistance();
+          const delta = Math.min(maxDist, Math.max(0, clientX - slideStartX));
+          slideCurrentX = delta;
+          el.slideThumb.style.transform = `translateX(${delta}px)`;
+          el.slideTrack.setAttribute('aria-valuenow', String(Math.round((delta / maxDist) * 100)));
+        };
+
+        const onEnd = () => {
+          if (!slideDragging) return;
+          const maxDist = getMaxSlideDistance();
+          // 必須拖曳至右側 88% 以上指定位置並放開才停止錄音
+          if (slideCurrentX >= maxDist * 0.88 && isRecording) {
+            resetSlideThumb();
+            stopRecording(false);
+          } else {
+            resetSlideThumb();
+          }
+        };
+
+        el.slideThumb.addEventListener('touchstart', (e) => {
+          if (e.touches.length === 1) {
+            e.preventDefault();
+            onStart(e.touches[0].clientX);
+          }
+        }, { passive: false });
+
+        window.addEventListener('touchmove', (e) => {
+          if (slideDragging && e.touches.length === 1) {
+            e.preventDefault();
+            onMove(e.touches[0].clientX);
+          }
+        }, { passive: false });
+
+        window.addEventListener('touchend', onEnd);
+        window.addEventListener('touchcancel', onEnd);
+
+        // 同步支援滑鼠拖曳（平板/電腦測試）
+        el.slideThumb.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          onStart(e.clientX);
+        });
+        window.addEventListener('mousemove', (e) => {
+          if (slideDragging) onMove(e.clientX);
+        });
+        window.addEventListener('mouseup', onEnd);
+      }
+
+      // ==========================================
+      // 10. 後端 API 佇列處理與文本依序合成（第 7 / 8 節）
+      // ==========================================
+      async function callGasApi(payloadObj) {
+        const gasUrl = (localStorage.getItem(STORAGE_GAS_URL) || '').trim();
+        const token = (localStorage.getItem(STORAGE_TOKEN) || '').trim();
+
+        if (!gasUrl) {
+          throw new Error('尚未設定 Google Apps Script 網址');
+        }
+
+        const body = JSON.stringify(Object.assign({ token }, payloadObj));
+
+        // 使用 text/plain 避開 GAS CORS OPTIONS 預檢
+        const response = await fetch(gasUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: body,
+          redirect: 'follow'
+        });
+
+        if (!response.ok) {
+          throw new Error('HTTP 連線錯誤（狀態碼：' + response.status + '）');
+        }
+
+        const data = await response.json();
+        if (!data || data.ok !== true) {
+          throw new Error((data && data.error) ? data.error : '後端回傳未知錯誤');
+        }
+        return data;
+      }
+
+      async function updateQueueCounter() {
+        if (!db) return;
+        const segments = await idbGetAllSegments();
+        el.queueStatus.textContent = '待處理分段：' + segments.length;
+        if (!isRecording && segments.length > 0) {
+          el.btnRetryQueue.style.display = 'inline-block';
+        } else if (segments.length === 0) {
+          el.btnRetryQueue.style.display = 'none';
+        }
+      }
+
+      async function processSegmentQueue() {
+        if (isProcessingQueue || !db) return;
+        if (!navigator.onLine) {
+          await updateQueueCounter();
+          return;
+        }
+
+        isProcessingQueue = true;
+        try {
+          while (navigator.onLine) {
+            const segments = await idbGetAllSegments();
+            await updateQueueCounter();
+            if (segments.length === 0) break;
+
+            // 嚴格依照原始錄音順序編號（seq 由小到大）處理
+            const seg = segments[0];
+            const audioBase64 = await blobToBase64(seg.blob);
+
+            // 步驟 A：呼叫 transcribe 進行語音辨識
+            const transRes = await callGasApi({
+              action: 'transcribe',
+              segmentId: seg.segmentId,
+              seq: seg.seq,
+              mimeType: seg.mimeType,
+              audioBase64: audioBase64
+            });
+
+            const transcript = String(transRes.transcript || '').trim();
+            let organizedText = '';
+
+            // 步驟 B：若有辨識到文字，呼叫 organize 進行 AI 文本整理
+            if (transcript) {
+              const prevContext = buildOrderedText().slice(-400);
+              const orgRes = await callGasApi({
+                action: 'organize',
+                segmentId: seg.segmentId,
+                seq: seg.seq,
+                transcript: transcript,
+                prevContext: prevContext
+              });
+              organizedText = String(orgRes.organizedText || '').trim();
+            }
+
+            // 步驟 C：更新順序結果表並更新畫面文本，確認安全保存後才刪除 IndexedDB 音訊
+            segmentResults.set(seg.seq, {
+              transcript,
+              organizedText,
+              done: true
+            });
+
+            renderOrganizedContent();
+            await persistDraftNow();
+            await idbDelete(STORE_SEGMENTS, seg.segmentId);
+            await updateQueueCounter();
+          }
+        } catch (err) {
+          if (!isRecording) {
+            showBanner('音訊處理暫停：' + err.message + '（音訊已安全保留於本機，恢復後可重試）', false);
+          }
+        } finally {
+          isProcessingQueue = false;
+          await updateQueueCounter();
+        }
+      }
+
+      function buildOrderedText() {
+        const sortedSeqs = Array.from(segmentResults.keys()).sort((a, b) => a - b);
+        const lines = [];
+        for (const seq of sortedSeqs) {
+          const item = segmentResults.get(seq);
+          if (item && item.organizedText) {
+            lines.push(item.organizedText);
+          }
+        }
+        return lines.join('\n');
+      }
+
+      function renderOrganizedContent() {
+        const combined = buildOrderedText();
+        if (combined) {
+          el.recordContent.value = combined;
+          updateCharCount();
+        }
+      }
+
+      // ==========================================
+      // 11. 確認寫入 Google Sheets（第 9 / 10 節）
+      // ==========================================
+      async function saveToGoogleSheets() {
+        const content = el.recordContent.value.trim();
+        if (!content) {
+          showBanner('紀錄內容為空，無法寫入。', false);
+          return;
+        }
+
+        const remaining = await idbGetAllSegments();
+        if (remaining.length > 0) {
+          showBanner(`尚有 ${remaining.length} 段音訊未處理完成，請先重試處理完畢後再寫入。`, false);
+          return;
+        }
+
+        const nowParts = getTaipeiParts(new Date());
+        if (!currentSession.recordId) {
+          currentSession.recordId = generateRecordId();
+        }
+        if (!currentSession.recordDate) {
+          currentSession.recordDate = nowParts.datePart;
+        }
+        if (!currentSession.startTime) {
+          currentSession.startTime = nowParts.timePart;
+        }
+        if (!currentSession.endTime) {
+          currentSession.endTime = nowParts.timePart;
+        }
+
+        setSystemState(STATES.SAVING, '');
+
+        try {
+          const res = await callGasApi({
+            action: 'save',
+            recordId: currentSession.recordId,
+            recordDate: currentSession.recordDate,
+            startTime: currentSession.startTime,
+            endTime: currentSession.endTime,
+            content: content
+          });
+
+          // 後端確認寫入成功後，才清除本機草稿並重置工作階段
+          await idbClearAll();
+          segmentResults.clear();
+          currentSession = {
+            recordId: '',
+            recordDate: '',
+            startTime: '',
+            endTime: '',
+            startTimestamp: 0,
+            nextSeq: 1
+          };
+
+          el.recordContent.value = '';
+          el.timerDisplay.textContent = '00:00:00';
+          el.sessionInfo.textContent = 'V1.0 單向語音採集工具';
+          updateCharCount();
+
+          setSystemState(STATES.SAVED, `寫入成功（單號：${res.recordId}，時間：${res.createdAt}）`, true);
+          setTimeout(() => {
+            if (appState === STATES.SAVED) {
+              setSystemState(STATES.IDLE, `上一筆紀錄已寫入完成（單號：${res.recordId}）`, true);
+            }
+          }, 2500);
+        } catch (err) {
+          // 寫入失敗時完整保留原有文本與草稿，允許重新提交
+          await persistDraftNow();
+          setSystemState(STATES.ERROR, '寫入 Google Sheets 失敗：' + err.message + '（已完整保留文本，請稍後重試）');
+        }
+      }
+
+      // ==========================================
+      // 12. 網路狀態監聽與初始化恢復
+      // ==========================================
+      function updateNetworkIndicator() {
+        if (navigator.onLine) {
+          el.networkStatus.textContent = '網路：正常';
+          processSegmentQueue();
+        } else {
+          el.networkStatus.textContent = '網路：離線（本機暫存中）';
+        }
+      }
+
+      async function restorePreviousDraftIfAny() {
+        const draft = await idbGet(STORE_DRAFT, 'current_draft');
+        const pendingSegments = await idbGetAllSegments();
+
+        if (draft) {
+          currentSession = Object.assign(currentSession, draft.session || {});
+          if (Array.isArray(draft.segmentResults)) {
+            segmentResults = new Map(draft.segmentResults);
+          }
+          if (draft.content) {
+            el.recordContent.value = draft.content;
+            updateCharCount();
+          }
+          if (currentSession.recordId) {
+            el.sessionInfo.textContent = '單號：' + currentSession.recordId;
+          }
+        }
+
+        await updateQueueCounter();
+
+        if (pendingSegments.length > 0) {
+          setSystemState(STATES.ERROR, `偵測到 ${pendingSegments.length} 段未處理的本機音訊，正在嘗試恢復上傳...`);
+          processSegmentQueue();
+        } else if (el.recordContent.value.trim().length > 0) {
+          setSystemState(STATES.CONFIRMING, '已自動恢復上次未寫入的本機草稿。', true);
+        } else {
+          setSystemState(STATES.IDLE, '');
+        }
+      }
+
+      async function bootstrap() {
+        // 載入已儲存的連線設定
+        const savedUrl = localStorage.getItem(STORAGE_GAS_URL) || '';
+        const savedToken = localStorage.getItem(STORAGE_TOKEN) || '';
+        el.gasUrlInput.value = savedUrl;
+        el.accessTokenInput.value = savedToken;
+        if (!savedUrl) {
+          el.configPanel.classList.add('open');
+        }
+
+        // 綁定 UI 事件
+        el.btnToggleConfig.addEventListener('click', () => {
+          if (isRecording) return;
+          el.configPanel.classList.toggle('open');
+        });
+
+        el.btnSaveConfig.addEventListener('click', () => {
+          localStorage.setItem(STORAGE_GAS_URL, el.gasUrlInput.value.trim());
+          localStorage.setItem(STORAGE_TOKEN, el.accessTokenInput.value.trim());
+          el.configPanel.classList.remove('open');
+          showBanner('連線設定已儲存於本機瀏覽器。', true);
+        });
+
+        el.btnStartRecord.addEventListener('click', startRecording);
+        el.btnSaveSheet.addEventListener('click', saveToGoogleSheets);
+        el.btnRetryQueue.addEventListener('click', () => {
+          hideBanner();
+          processSegmentQueue();
+        });
+
+        el.recordContent.addEventListener('input', () => {
+          updateCharCount();
+          scheduleDraftSave();
+        });
+
+        window.addEventListener('online', updateNetworkIndicator);
+        window.addEventListener('offline', updateNetworkIndicator);
+
+        bindAntiMistouchGuards();
+        initSlideToStop();
+        updateNetworkIndicator();
+
+        try {
+          await initDB();
+          await restorePreviousDraftIfAny();
+        } catch (err) {
+          setSystemState(STATES.ERROR, '本機暫存資料庫初始化失敗：' + err.message);
+        }
+      }
+
+      bootstrap();
+    })();
+  </script>
 </body>
 </html>
