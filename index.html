@@ -627,4 +627,1197 @@
           <button type="button" class="btn-mini" id="btnAddManualEntry">+ 手動新增</button>
         </div>
       </div>
-      <div class="entry-list"
+      <div class="entry-list" id="entryList">
+        <div class="empty-entries">尚未拆解出指定資料表明細（錄音後自動辨識，或點上方「重新拆解至下方明細」／「+ 手動新增」）</div>
+      </div>
+    </section>
+
+    <section class="submit-area">
+      <button type="button" class="btn-clear" id="btnRetryQueue" style="display:none;">重試未處理音訊</button>
+      <button type="button" class="btn-save" id="btnSaveSheet" disabled>確認寫入共用試算表</button>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const SEGMENT_INTERVAL_MS = 30 * 1000;
+      const HEARTBEAT_BEEP_INTERVAL_MS = 10 * 1000;
+      const MAX_RECORDING_MS = 9 * 60 * 60 * 1000;
+      const DB_NAME = 'DongbaoVoiceLogDB_V1_2';
+      const DB_VERSION = 1;
+      const STORE_SEGMENTS = 'audio_segments';
+      const STORE_DRAFT = 'draft_state';
+      const STORAGE_GAS_URL = 'dongbao_v1_gas_url';
+      const STORAGE_TOKEN = 'dongbao_v1_access_token';
+
+      const TABLE_SCHEMAS = {
+        breeding: { label: '配種紀錄', sheetName: '工作表1', columns: ['配種日期', '母豬耳號', '公豬耳號', '上次配種日期'] },
+        farrowing: { label: '母豬生產紀錄', sheetName: '工作表1', columns: ['母豬耳號', '胎次', '公豬耳號', '配種日期', '分娩日期', '公', '母', '計', '弱', '死', '離乳日期', '離乳頭數'] },
+        weaning: { label: '離乳紀錄', sheetName: '工作表1', columns: ['離乳日期', '母豬耳號', '公母計', '備註'] },
+        culling: { label: '淘汰紀錄', sheetName: '工作表2', columns: ['日期', '耳號', '原因', '處理方式'] },
+        mortality: { label: '死亡記錄', sheetName: '工作表1', columns: ['死亡日期', '耳號', '外觀症狀', '死亡原因', '備註'] },
+        vaccine: { label: '母豬疫苗施打記錄', sheetName: '工作表1', columns: ['施打日期', '疫苗名稱', '廠牌', '數量', '備註'] },
+        sales: { label: '出售記錄', sheetName: '工作表1', columns: ['出售日期', '畜舍', '欄位', '數量', '重量', '金額'] },
+        maintenance: { label: '維修記錄', sheetName: '工作表1', columns: ['維修日期', '項目', '數量', '費用'] },
+        finance: { label: '收支記錄', sheetName: '工作表1', columns: ['日期', '項目', '金額'] }
+      };
+
+      const STATES = {
+        IDLE: 'IDLE',
+        RECORDING: 'RECORDING',
+        FINALIZING: 'FINALIZING',
+        CONFIRMING: 'CONFIRMING',
+        SAVING: 'SAVING',
+        SAVED: 'SAVED',
+        ERROR: 'ERROR'
+      };
+
+      const el = {
+        body: document.body,
+        touchShield: document.getElementById('touchShield'),
+        sessionInfo: document.getElementById('sessionInfo'),
+        btnToggleConfig: document.getElementById('btnToggleConfig'),
+        configPanel: document.getElementById('configPanel'),
+        gasUrlInput: document.getElementById('gasUrlInput'),
+        accessTokenInput: document.getElementById('accessTokenInput'),
+        btnSaveConfig: document.getElementById('btnSaveConfig'),
+        stateDot: document.getElementById('stateDot'),
+        stateText: document.getElementById('stateText'),
+        timerDisplay: document.getElementById('timerDisplay'),
+        networkStatus: document.getElementById('networkStatus'),
+        wakeLockStatus: document.getElementById('wakeLockStatus'),
+        queueStatus: document.getElementById('queueStatus'),
+        alertBanner: document.getElementById('alertBanner'),
+        btnStartRecord: document.getElementById('btnStartRecord'),
+        slideTrack: document.getElementById('slideTrack'),
+        slideThumb: document.getElementById('slideThumb'),
+        editorHint: document.getElementById('editorHint'),
+        charCount: document.getElementById('charCount'),
+        btnParseText: document.getElementById('btnParseText'),
+        recordContent: document.getElementById('recordContent'),
+        entriesTitle: document.getElementById('entriesTitle'),
+        manualTableSelect: document.getElementById('manualTableSelect'),
+        btnAddManualEntry: document.getElementById('btnAddManualEntry'),
+        entryList: document.getElementById('entryList'),
+        btnRetryQueue: document.getElementById('btnRetryQueue'),
+        btnSaveSheet: document.getElementById('btnSaveSheet')
+      };
+
+      let appState = STATES.IDLE;
+      let db = null;
+      let mediaStream = null;
+      let activeRecorder = null;
+      let selectedMimeType = '';
+      let isRecording = false;
+      let segmentTimerId = null;
+      let heartbeatTimerId = null;
+      let clockTimerId = null;
+      let wakeLockSentinel = null;
+      let audioCtx = null;
+
+      let currentSession = {
+        recordId: '',
+        recordDate: '',
+        startTime: '',
+        endTime: '',
+        startTimestamp: 0,
+        nextSeq: 1
+      };
+
+      let segmentResults = new Map();
+      let structuredEntries = [];
+      let isProcessingQueue = false;
+      let draftSaveDebounce = null;
+
+      // ==========================================
+      // 錄音心跳極輕微提示音（每 10 秒一次）
+      // ==========================================
+      function unlockAudioContext() {
+        try {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextClass) return;
+          if (!audioCtx) {
+            audioCtx = new AudioContextClass();
+          }
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+        } catch (_) {}
+      }
+
+      function playSubtleHeartbeatBeep() {
+        if (!isRecording || !audioCtx) return;
+        try {
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, now);
+
+          // 極輕微音量（0.05），淡入淡出避免爆音與干擾
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(0.05, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+
+          osc.start(now);
+          osc.stop(now + 0.09);
+        } catch (_) {}
+      }
+
+      function startHeartbeatTimer() {
+        stopHeartbeatTimer();
+        heartbeatTimerId = setInterval(() => {
+          if (isRecording) {
+            playSubtleHeartbeatBeep();
+          }
+        }, HEARTBEAT_BEEP_INTERVAL_MS);
+      }
+
+      function stopHeartbeatTimer() {
+        if (heartbeatTimerId) {
+          clearInterval(heartbeatTimerId);
+          heartbeatTimerId = null;
+        }
+      }
+
+      function getTaipeiParts(dateObj) {
+        const d = dateObj || new Date();
+        const formatter = new Intl.DateTimeFormat('sv-SE', {
+          timeZone: 'Asia/Taipei',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false
+        });
+        const str = formatter.format(d);
+        const [datePart, timePart] = str.split(' ');
+        const [, mm, dd] = datePart.split('-');
+        const shortDate = Number(mm) + '/' + Number(dd);
+        return { datePart, timePart, shortDate, full: str };
+      }
+
+      function generateRecordId() {
+        const { datePart, timePart } = getTaipeiParts(new Date());
+        const compact = (datePart + timePart).replace(/[-:]/g, '');
+        const rand = Math.random().toString(36).substring(2, 7).toUpperCase();
+        return 'DB-' + compact + '-' + rand;
+      }
+
+      function formatDuration(ms) {
+        const totalSec = Math.max(0, Math.floor(ms / 1000));
+        const h = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+        const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+        const s = String(totalSec % 60).padStart(2, '0');
+        return `${h}:${m}:${s}`;
+      }
+
+      function blobToBase64(blob) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const res = String(reader.result || '');
+            const commaIdx = res.indexOf(',');
+            resolve(commaIdx !== -1 ? res.slice(commaIdx + 1) : res);
+          };
+          reader.onerror = () => reject(new Error('音訊轉碼失敗'));
+          reader.readAsDataURL(blob);
+        });
+      }
+
+      function initDB() {
+        return new Promise((resolve, reject) => {
+          const req = indexedDB.open(DB_NAME, DB_VERSION);
+          req.onupgradeneeded = (event) => {
+            const database = event.target.result;
+            if (!database.objectStoreNames.contains(STORE_SEGMENTS)) {
+              const store = database.createObjectStore(STORE_SEGMENTS, { keyPath: 'segmentId' });
+              store.createIndex('seq', 'seq', { unique: false });
+            }
+            if (!database.objectStoreNames.contains(STORE_DRAFT)) {
+              database.createObjectStore(STORE_DRAFT, { keyPath: 'id' });
+            }
+          };
+          req.onsuccess = () => {
+            db = req.result;
+            resolve(db);
+          };
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      function idbPut(storeName, value) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(storeName, 'readwrite');
+          tx.objectStore(storeName).put(value);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+
+      function idbDelete(storeName, key) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(storeName, 'readwrite');
+          tx.objectStore(storeName).delete(key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+
+      function idbGet(storeName, key) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(storeName, 'readonly');
+          const req = tx.objectStore(storeName).get(key);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      function idbGetAllSegments() {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(STORE_SEGMENTS, 'readonly');
+          const req = tx.objectStore(STORE_SEGMENTS).getAll();
+          req.onsuccess = () => {
+            const list = req.result || [];
+            list.sort((a, b) => a.seq - b.seq);
+            resolve(list);
+          };
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      function idbClearAll() {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction([STORE_SEGMENTS, STORE_DRAFT], 'readwrite');
+          tx.objectStore(STORE_SEGMENTS).clear();
+          tx.objectStore(STORE_DRAFT).clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+
+      async function persistDraftNow() {
+        if (!db) return;
+        const payload = {
+          id: 'current_draft',
+          session: currentSession,
+          content: el.recordContent.value,
+          segmentResults: Array.from(segmentResults.entries()),
+          structuredEntries: structuredEntries,
+          updatedAt: Date.now()
+        };
+        await idbPut(STORE_DRAFT, payload);
+      }
+
+      function scheduleDraftSave() {
+        clearTimeout(draftSaveDebounce);
+        draftSaveDebounce = setTimeout(() => {
+          persistDraftNow().catch(() => {});
+        }, 400);
+      }
+
+      function initManualTableSelector() {
+        el.manualTableSelect.innerHTML = '';
+        Object.keys(TABLE_SCHEMAS).forEach((key) => {
+          const opt = document.createElement('option');
+          opt.value = key;
+          opt.textContent = TABLE_SCHEMAS[key].label;
+          el.manualTableSelect.appendChild(opt);
+        });
+      }
+
+      function addStructuredEntry(tableKey, presetFields) {
+        const schema = TABLE_SCHEMAS[tableKey];
+        if (!schema) return;
+
+        const { shortDate } = getTaipeiParts(new Date());
+        const fields = {};
+        schema.columns.forEach((col) => {
+          if (presetFields && presetFields[col] !== undefined) {
+            fields[col] = String(presetFields[col]);
+          } else if (col.indexOf('日期') !== -1 && col !== '上次配種日期' && col !== '離乳日期') {
+            fields[col] = shortDate;
+          } else {
+            fields[col] = '';
+          }
+        });
+
+        structuredEntries.push({
+          id: 'ENT-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          tableKey,
+          fields
+        });
+
+        renderStructuredEntries();
+        refreshSaveButtonState();
+        scheduleDraftSave();
+      }
+
+      function renderStructuredEntries() {
+        el.entriesTitle.textContent = `分表明細預覽（${structuredEntries.length} 筆）`;
+        el.entryList.innerHTML = '';
+
+        if (structuredEntries.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'empty-entries';
+          empty.textContent = '尚未拆解出指定資料表明細（錄音後自動辨識，或點上方「重新拆解至下方明細」／「+ 手動新增」）';
+          el.entryList.appendChild(empty);
+          return;
+        }
+
+        structuredEntries.forEach((entry, idx) => {
+          const schema = TABLE_SCHEMAS[entry.tableKey];
+          if (!schema) return;
+
+          const card = document.createElement('div');
+          card.className = 'entry-item';
+
+          const head = document.createElement('div');
+          head.className = 'entry-item-head';
+
+          const badge = document.createElement('span');
+          badge.className = 'entry-badge';
+          badge.textContent = `#${idx + 1} 寫入【${schema.label}】（${schema.sheetName}）`;
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'btn-mini danger';
+          delBtn.textContent = '刪除此筆';
+          delBtn.disabled = isRecording;
+          delBtn.addEventListener('click', () => {
+            structuredEntries.splice(idx, 1);
+            renderStructuredEntries();
+            refreshSaveButtonState();
+            scheduleDraftSave();
+          });
+
+          head.appendChild(badge);
+          head.appendChild(delBtn);
+          card.appendChild(head);
+
+          const grid = document.createElement('div');
+          grid.className = 'entry-fields-grid';
+
+          schema.columns.forEach((col) => {
+            const fieldWrap = document.createElement('div');
+            fieldWrap.className = 'entry-field';
+
+            const lbl = document.createElement('label');
+            lbl.textContent = col;
+
+            const inp = document.createElement('input');
+            inp.type = 'text';
+            inp.value = entry.fields[col] || '';
+            inp.disabled = isRecording;
+            inp.addEventListener('input', (e) => {
+              entry.fields[col] = e.target.value;
+              scheduleDraftSave();
+            });
+
+            fieldWrap.appendChild(lbl);
+            fieldWrap.appendChild(inp);
+            grid.appendChild(fieldWrap);
+          });
+
+          card.appendChild(grid);
+          el.entryList.appendChild(card);
+        });
+      }
+
+      async function reparseEditorTextToEntries() {
+        const text = el.recordContent.value.trim();
+        if (!text) {
+          showBanner('上方文字區塊目前是空的，請先錄音或輸入工作紀錄文字。', false);
+          return;
+        }
+        if (isRecording) return;
+
+        el.btnParseText.disabled = true;
+        el.btnParseText.textContent = '拆解中...';
+        try {
+          const res = await callGasApi({
+            action: 'organize',
+            segmentId: 'MANUAL-REPARSE',
+            seq: 0,
+            transcript: text,
+            prevContext: '',
+            skipTextRewrite: true
+          });
+
+          const newEntries = Array.isArray(res.entries) ? res.entries : [];
+          structuredEntries = [];
+          newEntries.forEach((item, idx) => {
+            if (item && item.tableKey && TABLE_SCHEMAS[item.tableKey]) {
+              structuredEntries.push({
+                id: 'ENT-RE-' + idx + '-' + Math.random().toString(36).slice(2, 6),
+                tableKey: item.tableKey,
+                fields: item.fields || {}
+              });
+            }
+          });
+
+          renderStructuredEntries();
+          refreshSaveButtonState();
+          await persistDraftNow();
+
+          if (structuredEntries.length > 0) {
+            showBanner(`已成功從文本拆解出 ${structuredEntries.length} 筆分表明細卡片，請核對後寫入。`, true);
+          } else {
+            showBanner('AI 分析後未偵測到對應九張表格的事件（若為漏判，可點右側「+ 手動新增」補建）。', false);
+          }
+        } catch (err) {
+          showBanner('重新拆解失敗：' + err.message, false);
+        } finally {
+          el.btnParseText.disabled = false;
+          el.btnParseText.textContent = '重新拆解至下方明細';
+        }
+      }
+
+      function refreshSaveButtonState() {
+        const hasText = el.recordContent.value.trim().length > 0;
+        const hasEntries = structuredEntries.length > 0;
+        if (appState === STATES.IDLE || appState === STATES.CONFIRMING || appState === STATES.ERROR) {
+          el.btnSaveSheet.disabled = !(hasText || hasEntries);
+        } else {
+          el.btnSaveSheet.disabled = true;
+        }
+      }
+
+      function setSystemState(newState, message, isInfo) {
+        appState = newState;
+        el.stateDot.className = 'state-dot';
+
+        switch (newState) {
+          case STATES.IDLE:
+            el.stateText.textContent = '待機中';
+            el.body.classList.remove('recording-mode');
+            el.recordContent.readOnly = false;
+            el.btnStartRecord.disabled = false;
+            el.editorHint.textContent = '工作紀錄整理文本（可自由編輯）';
+            break;
+
+          case STATES.RECORDING:
+            el.stateText.textContent = '錄音中（每10秒輕微提示音）';
+            el.stateDot.classList.add('recording');
+            el.body.classList.add('recording-mode');
+            el.configPanel.classList.remove('open');
+            el.recordContent.blur();
+            el.recordContent.readOnly = true;
+            el.btnStartRecord.disabled = true;
+            el.editorHint.textContent = '錄音期間唯讀：AI 即時整理與分表拆解中';
+            resetSlideThumb();
+            break;
+
+          case STATES.FINALIZING:
+            el.stateText.textContent = '收尾處理中...';
+            el.stateDot.classList.add('warning');
+            el.body.classList.remove('recording-mode');
+            el.recordContent.readOnly = true;
+            el.btnStartRecord.disabled = true;
+            el.editorHint.textContent = '正在完成剩餘音訊辨識與資料表拆解，請稍候...';
+            break;
+
+          case STATES.CONFIRMING:
+            el.stateText.textContent = '待確認（可編輯核對）';
+            el.body.classList.remove('recording-mode');
+            el.recordContent.readOnly = false;
+            el.btnStartRecord.disabled = false;
+            el.editorHint.textContent = '請核對上方文本與下方分表明細，確認無誤後寫入';
+            break;
+
+          case STATES.SAVING:
+            el.stateText.textContent = '寫入共用試算表中...';
+            el.stateDot.classList.add('warning');
+            el.recordContent.readOnly = true;
+            el.btnStartRecord.disabled = true;
+            break;
+
+          case STATES.SAVED:
+            el.stateText.textContent = '寫入成功';
+            el.body.classList.remove('recording-mode');
+            el.recordContent.readOnly = false;
+            el.btnStartRecord.disabled = false;
+            break;
+
+          case STATES.ERROR:
+            el.stateText.textContent = '異常（請檢查提示）';
+            el.stateDot.classList.add('warning');
+            el.body.classList.remove('recording-mode');
+            el.recordContent.readOnly = false;
+            el.btnStartRecord.disabled = false;
+            break;
+        }
+
+        renderStructuredEntries();
+        refreshSaveButtonState();
+
+        if (message) {
+          showBanner(message, Boolean(isInfo));
+        } else if (newState !== STATES.ERROR) {
+          hideBanner();
+        }
+      }
+
+      function showBanner(msg, isInfo) {
+        el.alertBanner.textContent = msg;
+        el.alertBanner.className = 'alert-banner show' + (isInfo ? ' info' : '');
+      }
+
+      function hideBanner() {
+        el.alertBanner.className = 'alert-banner';
+        el.alertBanner.textContent = '';
+      }
+
+      function updateCharCount() {
+        el.charCount.textContent = el.recordContent.value.length + ' 字';
+        refreshSaveButtonState();
+      }
+
+      function bindAntiMistouchGuards() {
+        el.touchShield.addEventListener('touchstart', (e) => {
+          if (isRecording) e.preventDefault();
+        }, { passive: false });
+
+        el.touchShield.addEventListener('touchmove', (e) => {
+          if (isRecording) e.preventDefault();
+        }, { passive: false });
+
+        document.addEventListener('contextmenu', (e) => {
+          if (isRecording) e.preventDefault();
+        });
+
+        document.addEventListener('copy', (e) => {
+          if (isRecording) e.preventDefault();
+        });
+
+        el.recordContent.addEventListener('focus', () => {
+          if (isRecording) el.recordContent.blur();
+        });
+      }
+
+      async function requestWakeLock() {
+        if (!('wakeLock' in navigator)) {
+          el.wakeLockStatus.textContent = '螢幕喚醒：瀏覽器不支援';
+          return;
+        }
+        try {
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          el.wakeLockStatus.textContent = '螢幕喚醒：已鎖定恆亮';
+          wakeLockSentinel.addEventListener('release', () => {
+            el.wakeLockStatus.textContent = isRecording
+              ? '螢幕喚醒：已中斷（請保持前景）'
+              : '螢幕喚醒：未啟用';
+          });
+        } catch (_) {
+          el.wakeLockStatus.textContent = '螢幕喚醒：啟用失敗';
+        }
+      }
+
+      async function releaseWakeLock() {
+        if (wakeLockSentinel) {
+          try { await wakeLockSentinel.release(); } catch (_) {}
+          wakeLockSentinel = null;
+        }
+        el.wakeLockStatus.textContent = '螢幕喚醒：未啟用';
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && isRecording) {
+          requestWakeLock();
+        }
+      });
+
+      function detectSupportedMimeType() {
+        const candidates = [
+          'audio/mp4',
+          'audio/webm;codecs=opus',
+          'audio/webm',
+          'audio/aac',
+          'audio/ogg;codecs=opus'
+        ];
+        if (typeof MediaRecorder === 'undefined') return '';
+        for (const type of candidates) {
+          if (MediaRecorder.isTypeSupported(type)) return type;
+        }
+        return '';
+      }
+
+      async function startRecording() {
+        const gasUrl = (localStorage.getItem(STORAGE_GAS_URL) || '').trim();
+        if (!gasUrl) {
+          el.configPanel.classList.add('open');
+          showBanner('請先設定 Google Apps Script Web App 網址再開始錄音。', false);
+          return;
+        }
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          setSystemState(STATES.ERROR, '此瀏覽器不支援麥克風錄音 API，請使用 iOS Safari 或最新版 Chrome。');
+          return;
+        }
+
+        // 在使用者點擊事件內解鎖 Web Audio API，確保後續每 10 秒可播放提示音
+        unlockAudioContext();
+
+        try {
+          mediaStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true
+            }
+          });
+        } catch (err) {
+          setSystemState(STATES.ERROR, '無法取得麥克風或藍牙耳機權限：' + (err.message || '權限遭拒絕'));
+          return;
+        }
+
+        const audioTrack = mediaStream.getAudioTracks()[0];
+        if (audioTrack) {
+          audioTrack.addEventListener('ended', () => {
+            if (isRecording) {
+              handleUnexpectedMicStop('偵測到麥克風或藍牙耳機連線中斷，系統已自動停止錄音並保存目前進度。');
+            }
+          });
+        }
+
+        selectedMimeType = detectSupportedMimeType();
+
+        if (!currentSession.recordId) {
+          const nowParts = getTaipeiParts(new Date());
+          currentSession = {
+            recordId: generateRecordId(),
+            recordDate: nowParts.datePart,
+            startTime: nowParts.timePart,
+            endTime: '',
+            startTimestamp: Date.now(),
+            nextSeq: 1
+          };
+        } else if (!currentSession.startTimestamp) {
+          currentSession.startTimestamp = Date.now();
+        }
+
+        el.sessionInfo.textContent = '單號：' + currentSession.recordId;
+        isRecording = true;
+        setSystemState(STATES.RECORDING, '');
+        startHeartbeatTimer();
+        await requestWakeLock();
+        await persistDraftNow();
+
+        clockTimerId = setInterval(() => {
+          const elapsed = Date.now() - currentSession.startTimestamp;
+          el.timerDisplay.textContent = formatDuration(elapsed);
+          if (elapsed >= MAX_RECORDING_MS && isRecording) {
+            stopRecording(true);
+          }
+        }, 500);
+
+        startNextSegmentRecorder();
+      }
+
+      function startNextSegmentRecorder() {
+        if (!isRecording || !mediaStream) return;
+
+        const seq = currentSession.nextSeq++;
+        const segmentId = currentSession.recordId + '-S' + String(seq).padStart(4, '0');
+        const createdAt = Date.now();
+        const chunks = [];
+
+        try {
+          activeRecorder = selectedMimeType
+            ? new MediaRecorder(mediaStream, { mimeType: selectedMimeType })
+            : new MediaRecorder(mediaStream);
+        } catch (err) {
+          handleUnexpectedMicStop('錄音器啟動失敗：' + err.message);
+          return;
+        }
+
+        activeRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) chunks.push(e.data);
+        };
+
+        activeRecorder.onerror = () => {
+          if (isRecording) handleUnexpectedMicStop('錄音過程發生硬體或瀏覽器編碼異常。');
+        };
+
+        activeRecorder.onstop = async () => {
+          const actualMime = (activeRecorder && activeRecorder.mimeType) || selectedMimeType || 'audio/webm';
+          const blob = new Blob(chunks, { type: actualMime });
+
+          if (blob.size > 0) {
+            segmentResults.set(seq, { transcript: '', organizedText: '', entries: [], done: false });
+            await idbPut(STORE_SEGMENTS, {
+              segmentId,
+              recordId: currentSession.recordId,
+              seq,
+              createdAt,
+              mimeType: actualMime,
+              blob
+            });
+            updateQueueCounter();
+            processSegmentQueue();
+          }
+
+          if (isRecording && mediaStream && mediaStream.active) {
+            startNextSegmentRecorder();
+          }
+        };
+
+        activeRecorder.start();
+
+        clearTimeout(segmentTimerId);
+        segmentTimerId = setTimeout(() => {
+          if (isRecording && activeRecorder && activeRecorder.state === 'recording') {
+            activeRecorder.stop();
+          }
+        }, SEGMENT_INTERVAL_MS);
+      }
+
+      async function handleUnexpectedMicStop(reasonMsg) {
+        isRecording = false;
+        stopHeartbeatTimer();
+        clearTimeout(segmentTimerId);
+        clearInterval(clockTimerId);
+        currentSession.endTime = getTaipeiParts(new Date()).timePart;
+
+        if (activeRecorder && activeRecorder.state === 'recording') {
+          try { activeRecorder.stop(); } catch (_) {}
+        }
+        if (mediaStream) {
+          mediaStream.getTracks().forEach((t) => t.stop());
+          mediaStream = null;
+        }
+        await releaseWakeLock();
+        await persistDraftNow();
+        await processSegmentQueue();
+        setSystemState(STATES.ERROR, reasonMsg);
+      }
+
+      async function stopRecording(isAutoMaxLimit) {
+        if (!isRecording) return;
+        isRecording = false;
+        stopHeartbeatTimer();
+
+        clearTimeout(segmentTimerId);
+        clearInterval(clockTimerId);
+        currentSession.endTime = getTaipeiParts(new Date()).timePart;
+
+        setSystemState(
+          STATES.FINALIZING,
+          isAutoMaxLimit ? '已達九小時單次錄音上限，系統自動停止並處理剩餘音訊...' : ''
+        );
+
+        await releaseWakeLock();
+
+        if (activeRecorder && activeRecorder.state === 'recording') {
+          await new Promise((resolve) => {
+            const origOnStop = activeRecorder.onstop;
+            activeRecorder.onstop = async (e) => {
+              if (origOnStop) await origOnStop(e);
+              resolve();
+            };
+            activeRecorder.stop();
+          });
+        }
+
+        if (mediaStream) {
+          mediaStream.getTracks().forEach((t) => t.stop());
+          mediaStream = null;
+        }
+
+        await persistDraftNow();
+        await processSegmentQueue();
+
+        const remaining = await idbGetAllSegments();
+        if (remaining.length > 0) {
+          el.btnRetryQueue.style.display = 'inline-block';
+          setSystemState(
+            STATES.ERROR,
+            `尚有 ${remaining.length} 段音訊未完成辨識，請確認連線後點擊「重試未處理音訊」。`
+          );
+        } else {
+          el.btnRetryQueue.style.display = 'none';
+          const infoMsg = structuredEntries.length > 0
+            ? `錄音已停止並整理完成，共拆出 ${structuredEntries.length} 筆分表明細，請核對後寫入。`
+            : '錄音已停止並完成整理（若需產生下方分表卡片，可點「重新拆解至下方明細」或手動新增）。';
+          setSystemState(STATES.CONFIRMING, infoMsg, true);
+        }
+      }
+
+      let slideDragging = false;
+      let slideStartX = 0;
+      let slideCurrentX = 0;
+
+      function getMaxSlideDistance() {
+        return Math.max(1, el.slideTrack.clientWidth - el.slideThumb.offsetWidth - 8);
+      }
+
+      function resetSlideThumb() {
+        slideDragging = false;
+        slideCurrentX = 0;
+        el.slideThumb.classList.remove('dragging');
+        el.slideThumb.style.transform = 'translateX(0px)';
+        el.slideTrack.setAttribute('aria-valuenow', '0');
+      }
+
+      function initSlideToStop() {
+        const onStart = (clientX) => {
+          if (!isRecording) return;
+          slideDragging = true;
+          slideStartX = clientX - slideCurrentX;
+          el.slideThumb.classList.add('dragging');
+        };
+
+        const onMove = (clientX) => {
+          if (!slideDragging || !isRecording) return;
+          const maxDist = getMaxSlideDistance();
+          const delta = Math.min(maxDist, Math.max(0, clientX - slideStartX));
+          slideCurrentX = delta;
+          el.slideThumb.style.transform = `translateX(${delta}px)`;
+          el.slideTrack.setAttribute('aria-valuenow', String(Math.round((delta / maxDist) * 100)));
+        };
+
+        const onEnd = () => {
+          if (!slideDragging) return;
+          const maxDist = getMaxSlideDistance();
+          if (slideCurrentX >= maxDist * 0.88 && isRecording) {
+            resetSlideThumb();
+            stopRecording(false);
+          } else {
+            resetSlideThumb();
+          }
+        };
+
+        el.slideThumb.addEventListener('touchstart', (e) => {
+          if (e.touches.length === 1) {
+            e.preventDefault();
+            onStart(e.touches[0].clientX);
+          }
+        }, { passive: false });
+
+        window.addEventListener('touchmove', (e) => {
+          if (slideDragging && e.touches.length === 1) {
+            e.preventDefault();
+            onMove(e.touches[0].clientX);
+          }
+        }, { passive: false });
+
+        window.addEventListener('touchend', onEnd);
+        window.addEventListener('touchcancel', onEnd);
+
+        el.slideThumb.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          onStart(e.clientX);
+        });
+        window.addEventListener('mousemove', (e) => {
+          if (slideDragging) onMove(e.clientX);
+        });
+        window.addEventListener('mouseup', onEnd);
+      }
+
+      async function callGasApi(payloadObj) {
+        const gasUrl = (localStorage.getItem(STORAGE_GAS_URL) || '').trim();
+        const token = (localStorage.getItem(STORAGE_TOKEN) || '').trim();
+
+        if (!gasUrl) throw new Error('尚未設定 Google Apps Script 網址');
+
+        const body = JSON.stringify(Object.assign({ token }, payloadObj));
+        const response = await fetch(gasUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: body,
+          redirect: 'follow'
+        });
+
+        if (!response.ok) {
+          throw new Error('HTTP 連線錯誤（狀態碼：' + response.status + '）');
+        }
+
+        const data = await response.json();
+        if (!data || data.ok !== true) {
+          throw new Error((data && data.error) ? data.error : '後端回傳未知錯誤');
+        }
+        return data;
+      }
+
+      async function updateQueueCounter() {
+        if (!db) return;
+        const segments = await idbGetAllSegments();
+        el.queueStatus.textContent = '待處理分段：' + segments.length;
+        if (!isRecording && segments.length > 0) {
+          el.btnRetryQueue.style.display = 'inline-block';
+        } else if (segments.length === 0) {
+          el.btnRetryQueue.style.display = 'none';
+        }
+      }
+
+      async function processSegmentQueue() {
+        if (isProcessingQueue || !db) return;
+        if (!navigator.onLine) {
+          await updateQueueCounter();
+          return;
+        }
+
+        isProcessingQueue = true;
+        try {
+          while (navigator.onLine) {
+            const segments = await idbGetAllSegments();
+            await updateQueueCounter();
+            if (segments.length === 0) break;
+
+            const seg = segments[0];
+            const audioBase64 = await blobToBase64(seg.blob);
+
+            const transRes = await callGasApi({
+              action: 'transcribe',
+              segmentId: seg.segmentId,
+              seq: seg.seq,
+              mimeType: seg.mimeType,
+              audioBase64: audioBase64
+            });
+
+            const transcript = String(transRes.transcript || '').trim();
+            let organizedText = '';
+            let segEntries = [];
+
+            if (transcript) {
+              const prevContext = buildOrderedText().slice(-400);
+              const orgRes = await callGasApi({
+                action: 'organize',
+                segmentId: seg.segmentId,
+                seq: seg.seq,
+                transcript: transcript,
+                prevContext: prevContext
+              });
+              organizedText = String(orgRes.organizedText || '').trim();
+              segEntries = Array.isArray(orgRes.entries) ? orgRes.entries : [];
+            }
+
+            segmentResults.set(seg.seq, {
+              transcript,
+              organizedText,
+              entries: segEntries,
+              done: true
+            });
+
+            segEntries.forEach((item) => {
+              if (item && item.tableKey && TABLE_SCHEMAS[item.tableKey]) {
+                structuredEntries.push({
+                  id: 'ENT-' + seg.seq + '-' + Math.random().toString(36).slice(2, 6),
+                  tableKey: item.tableKey,
+                  fields: item.fields || {}
+                });
+              }
+            });
+
+            renderOrganizedContent();
+            renderStructuredEntries();
+            refreshSaveButtonState();
+            await persistDraftNow();
+            await idbDelete(STORE_SEGMENTS, seg.segmentId);
+            await updateQueueCounter();
+          }
+        } catch (err) {
+          if (!isRecording) {
+            showBanner('音訊處理暫停：' + err.message + '（音訊已安全保留於本機，恢復後可重試）', false);
+          }
+        } finally {
+          isProcessingQueue = false;
+          await updateQueueCounter();
+        }
+      }
+
+      function buildOrderedText() {
+        const sortedSeqs = Array.from(segmentResults.keys()).sort((a, b) => a - b);
+        const lines = [];
+        for (const seq of sortedSeqs) {
+          const item = segmentResults.get(seq);
+          if (item && item.organizedText) lines.push(item.organizedText);
+        }
+        return lines.join('\n');
+      }
+
+      function renderOrganizedContent() {
+        const combined = buildOrderedText();
+        if (combined) {
+          el.recordContent.value = combined;
+          updateCharCount();
+        }
+      }
+
+      async function saveToGoogleSheets() {
+        const content = el.recordContent.value.trim();
+        if (!content && structuredEntries.length === 0) {
+          showBanner('紀錄內容與分表明細皆為空，無法寫入。', false);
+          return;
+        }
+
+        const remaining = await idbGetAllSegments();
+        if (remaining.length > 0) {
+          showBanner(`尚有 ${remaining.length} 段音訊未處理完成，請先重試處理完畢後再寫入。`, false);
+          return;
+        }
+
+        const nowParts = getTaipeiParts(new Date());
+        if (!currentSession.recordId) currentSession.recordId = generateRecordId();
+        if (!currentSession.recordDate) currentSession.recordDate = nowParts.datePart;
+        if (!currentSession.startTime) currentSession.startTime = nowParts.timePart;
+        if (!currentSession.endTime) currentSession.endTime = nowParts.timePart;
+
+        setSystemState(STATES.SAVING, '');
+
+        try {
+          const res = await callGasApi({
+            action: 'save',
+            recordId: currentSession.recordId,
+            recordDate: currentSession.recordDate,
+            startTime: currentSession.startTime,
+            endTime: currentSession.endTime,
+            content: content,
+            entries: structuredEntries
+          });
+
+          await idbClearAll();
+          segmentResults.clear();
+          structuredEntries = [];
+          currentSession = {
+            recordId: '',
+            recordDate: '',
+            startTime: '',
+            endTime: '',
+            startTimestamp: 0,
+            nextSeq: 1
+          };
+
+          el.recordContent.value = '';
+          el.timerDisplay.textContent = '00:00:00';
+          el.sessionInfo.textContent = 'V1.0 共用資料夾九表分流版';
+          updateCharCount();
+          renderStructuredEntries();
+
+          const summaryMsg = res.summaryText || res.message || '寫入成功';
+          setSystemState(STATES.SAVED, `${summaryMsg}（單號：${res.recordId}）`, true);
+          setTimeout(() => {
+            if (appState === STATES.SAVED) {
+              setSystemState(STATES.IDLE, `上次寫入完成：${summaryMsg}`, true);
+            }
+          }, 3000);
+        } catch (err) {
+          await persistDraftNow();
+          setSystemState(STATES.ERROR, '寫入共用試算表失敗：' + err.message + '（已完整保留文本與明細，請稍後重試）');
+        }
+      }
+
+      function updateNetworkIndicator() {
+        if (navigator.onLine) {
+          el.networkStatus.textContent = '網路：正常';
+          processSegmentQueue();
+        } else {
+          el.networkStatus.textContent = '網路：離線（本機暫存中）';
+        }
+      }
+
+      async function restorePreviousDraftIfAny() {
+        const draft = await idbGet(STORE_DRAFT, 'current_draft');
+        const pendingSegments = await idbGetAllSegments();
+
+        if (draft) {
+          currentSession = Object.assign(currentSession, draft.session || {});
+          if (Array.isArray(draft.segmentResults)) {
+            segmentResults = new Map(draft.segmentResults);
+          }
+          if (Array.isArray(draft.structuredEntries)) {
+            structuredEntries = draft.structuredEntries;
+          }
+          if (draft.content) {
+            el.recordContent.value = draft.content;
+            updateCharCount();
+          }
+          if (currentSession.recordId) {
+            el.sessionInfo.textContent = '單號：' + currentSession.recordId;
+          }
+        }
+
+        renderStructuredEntries();
+        await updateQueueCounter();
+
+        if (pendingSegments.length > 0) {
+          setSystemState(STATES.ERROR, `偵測到 ${pendingSegments.length} 段未處理的本機音訊，正在嘗試恢復上傳...`);
+          processSegmentQueue();
+        } else if (el.recordContent.value.trim().length > 0 || structuredEntries.length > 0) {
+          setSystemState(STATES.CONFIRMING, '已自動恢復上次未寫入的本機草稿與分表明細。', true);
+        } else {
+          setSystemState(STATES.IDLE, '');
+        }
+      }
+
+      async function bootstrap() {
+        initManualTableSelector();
+
+        const savedUrl = localStorage.getItem(STORAGE_GAS_URL) || '';
+        const savedToken = localStorage.getItem(STORAGE_TOKEN) || '';
+        el.gasUrlInput.value = savedUrl;
+        el.accessTokenInput.value = savedToken;
+        if (!savedUrl) el.configPanel.classList.add('open');
+
+        el.btnToggleConfig.addEventListener('click', () => {
+          if (isRecording) return;
+          el.configPanel.classList.toggle('open');
+        });
+
+        el.btnSaveConfig.addEventListener('click', () => {
+          localStorage.setItem(STORAGE_GAS_URL, el.gasUrlInput.value.trim());
+          localStorage.setItem(STORAGE_TOKEN, el.accessTokenInput.value.trim());
+          el.configPanel.classList.remove('open');
+          showBanner('連線設定已儲存於本機瀏覽器。', true);
+        });
+
+        el.btnParseText.addEventListener('click', reparseEditorTextToEntries);
+
+        el.btnAddManualEntry.addEventListener('click', () => {
+          if (isRecording) return;
+          addStructuredEntry(el.manualTableSelect.value);
+        });
+
+        el.btnStartRecord.addEventListener('click', startRecording);
+        el.btnSaveSheet.addEventListener('click', saveToGoogleSheets);
+        el.btnRetryQueue.addEventListener('click', () => {
+          hideBanner();
+          processSegmentQueue();
+        });
+
+        el.recordContent.addEventListener('input', () => {
+          updateCharCount();
+          scheduleDraftSave();
+        });
+
+        window.addEventListener('online', updateNetworkIndicator);
+        window.addEventListener('offline', updateNetworkIndicator);
+
+        bindAntiMistouchGuards();
+        initSlideToStop();
+        updateNetworkIndicator();
+
+        try {
+          await initDB();
+          await restorePreviousDraftIfAny();
+        } catch (err) {
+          setSystemState(STATES.ERROR, '本機暫存資料庫初始化失敗：' + err.message);
+        }
+      }
+
+      bootstrap();
+    })();
+  </script>
+</body>
+</html>
