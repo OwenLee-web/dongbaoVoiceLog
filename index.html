@@ -20,7 +20,6 @@
       --radius: 14px;
     }
 
-    /* 錄音期間：低亮度深色介面與全頁防誤觸 */
     body.recording-mode {
       --bg-page: #070809;
       --bg-card: #0e1012;
@@ -316,7 +315,6 @@
       cursor: grabbing;
     }
 
-    /* 文本顯示與編輯區塊 */
     .editor-card {
       display: flex;
       flex-direction: column;
@@ -331,8 +329,16 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
       font-size: 0.88rem;
       color: var(--text-muted);
+    }
+
+    .editor-tools {
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
 
     .record-textarea {
@@ -349,14 +355,14 @@
       font-family: inherit;
     }
 
-    body.recording-mode .record-textarea {
+    body.recording-mode .record-textarea,
+    body.recording-mode .editor-tools {
       pointer-events: none;
       user-select: none;
       -webkit-user-select: none;
-      color: #6b7478;
+      opacity: 0.5;
     }
 
-    /* 九份資料表結構化分流預覽區 */
     .routing-card {
       display: flex;
       flex-direction: column;
@@ -404,6 +410,17 @@
       font-size: 0.82rem;
       font-weight: 600;
       cursor: pointer;
+    }
+
+    .btn-mini.accent {
+      background: var(--status-bg);
+      color: var(--primary);
+      border-color: rgba(31, 111, 84, 0.35);
+    }
+
+    .btn-mini:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
     }
 
     .btn-mini.danger {
@@ -551,7 +568,7 @@
     <section class="config-panel" id="configPanel">
       <div class="field-group">
         <label for="gasUrlInput">Google Apps Script Web App 網址</label>
-        <input type="url" id="gasUrlInput" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />
+        <input type="url" id="gasUrlInput" placeholder="[https://script.google.com/macros/s/.../exec](https://script.google.com/macros/s/.../exec)" autocomplete="off" />
       </div>
       <div class="field-group">
         <label for="accessTokenInput">存取密碼（選填，需與後端 ACCESS_TOKEN 一致）</label>
@@ -589,17 +606,19 @@
 
     <section class="editor-card">
       <div class="editor-header">
-        <span id="editorHint">工作紀錄整理文本（非錄音狀態可自由編輯）</span>
-        <span id="charCount">0 字</span>
+        <span id="editorHint">工作紀錄整理文本（可自由編輯）</span>
+        <div class="editor-tools">
+          <span id="charCount">0 字</span>
+          <button type="button" class="btn-mini accent" id="btnParseText">重新拆解至下方明細</button>
+        </div>
       </div>
       <textarea
         id="recordContent"
         class="record-textarea"
-        placeholder="點擊「開始錄音」口述工作內容，系統將每 30 秒自動辨識並整理至此處..."
+        placeholder="點擊「開始錄音」口述工作內容（或直接貼上/輸入工作紀錄後按右上角「重新拆解至下方明細」）..."
       ></textarea>
     </section>
 
-    <!-- 九份共用試算表結構化分流預覽與核對 -->
     <section class="routing-card">
       <div class="routing-header">
         <span class="routing-title" id="entriesTitle">分表明細預覽（0 筆）</span>
@@ -609,7 +628,7 @@
         </div>
       </div>
       <div class="entry-list" id="entryList">
-        <div class="empty-entries">尚未拆解出指定資料表明細（錄音後自動辨識，或於上方手動新增）</div>
+        <div class="empty-entries">尚未拆解出指定資料表明細（錄音後自動辨識，或點上方「重新拆解至下方明細」／「+ 手動新增」）</div>
       </div>
     </section>
 
@@ -623,9 +642,6 @@
     (function () {
       'use strict';
 
-      // ==========================================
-      // 1. 系統常數與九份資料表欄位定義
-      // ==========================================
       const SEGMENT_INTERVAL_MS = 30 * 1000;
       const MAX_RECORDING_MS = 9 * 60 * 60 * 1000;
       const DB_NAME = 'DongbaoVoiceLogDB_V1_2';
@@ -657,9 +673,6 @@
         ERROR: 'ERROR'
       };
 
-      // ==========================================
-      // 2. DOM 元素參照
-      // ==========================================
       const el = {
         body: document.body,
         touchShield: document.getElementById('touchShield'),
@@ -681,6 +694,7 @@
         slideThumb: document.getElementById('slideThumb'),
         editorHint: document.getElementById('editorHint'),
         charCount: document.getElementById('charCount'),
+        btnParseText: document.getElementById('btnParseText'),
         recordContent: document.getElementById('recordContent'),
         entriesTitle: document.getElementById('entriesTitle'),
         manualTableSelect: document.getElementById('manualTableSelect'),
@@ -690,9 +704,6 @@
         btnSaveSheet: document.getElementById('btnSaveSheet')
       };
 
-      // ==========================================
-      // 3. 執行期狀態
-      // ==========================================
       let appState = STATES.IDLE;
       let db = null;
       let mediaStream = null;
@@ -713,13 +724,10 @@
       };
 
       let segmentResults = new Map();
-      let structuredEntries = []; // [{ id, tableKey, fields }]
+      let structuredEntries = [];
       let isProcessingQueue = false;
       let draftSaveDebounce = null;
 
-      // ==========================================
-      // 4. 工具函式
-      // ==========================================
       function getTaipeiParts(dateObj) {
         const d = dateObj || new Date();
         const formatter = new Intl.DateTimeFormat('sv-SE', {
@@ -767,9 +775,6 @@
         });
       }
 
-      // ==========================================
-      // 5. IndexedDB 本機音訊與草稿暫存
-      // ==========================================
       function initDB() {
         return new Promise((resolve, reject) => {
           const req = indexedDB.open(DB_NAME, DB_VERSION);
@@ -861,9 +866,6 @@
         }, 400);
       }
 
-      // ==========================================
-      // 6. 結構化分表明細預覽與編輯渲染
-      // ==========================================
       function initManualTableSelector() {
         el.manualTableSelect.innerHTML = '';
         Object.keys(TABLE_SCHEMAS).forEach((key) => {
@@ -908,7 +910,7 @@
         if (structuredEntries.length === 0) {
           const empty = document.createElement('div');
           empty.className = 'empty-entries';
-          empty.textContent = '尚未拆解出指定資料表明細（錄音後自動辨識，或於上方手動新增）';
+          empty.textContent = '尚未拆解出指定資料表明細（錄音後自動辨識，或點上方「重新拆解至下方明細」／「+ 手動新增」）';
           el.entryList.appendChild(empty);
           return;
         }
@@ -972,9 +974,58 @@
         });
       }
 
-      // ==========================================
-      // 7. UI 狀態機與全頁防誤觸控制
-      // ==========================================
+      /**
+       * 將上方文字框目前的內容重新送交後端拆解為下方寫入卡片
+       */
+      async function reparseEditorTextToEntries() {
+        const text = el.recordContent.value.trim();
+        if (!text) {
+          showBanner('上方文字區塊目前是空的，請先錄音或輸入工作紀錄文字。', false);
+          return;
+        }
+        if (isRecording) return;
+
+        el.btnParseText.disabled = true;
+        el.btnParseText.textContent = '拆解中...';
+        try {
+          const res = await callGasApi({
+            action: 'organize',
+            segmentId: 'MANUAL-REPARSE',
+            seq: 0,
+            transcript: text,
+            prevContext: '',
+            skipTextRewrite: true
+          });
+
+          const newEntries = Array.isArray(res.entries) ? res.entries : [];
+          structuredEntries = [];
+          newEntries.forEach((item, idx) => {
+            if (item && item.tableKey && TABLE_SCHEMAS[item.tableKey]) {
+              structuredEntries.push({
+                id: 'ENT-RE-' + idx + '-' + Math.random().toString(36).slice(2, 6),
+                tableKey: item.tableKey,
+                fields: item.fields || {}
+              });
+            }
+          });
+
+          renderStructuredEntries();
+          refreshSaveButtonState();
+          await persistDraftNow();
+
+          if (structuredEntries.length > 0) {
+            showBanner(`已成功從文本拆解出 ${structuredEntries.length} 筆分表明細卡片，請核對後寫入。`, true);
+          } else {
+            showBanner('AI 分析後未偵測到對應九張表格的事件（若為漏判，可點右側「+ 手動新增」補建）。', false);
+          }
+        } catch (err) {
+          showBanner('重新拆解失敗：' + err.message, false);
+        } finally {
+          el.btnParseText.disabled = false;
+          el.btnParseText.textContent = '重新拆解至下方明細';
+        }
+      }
+
       function refreshSaveButtonState() {
         const hasText = el.recordContent.value.trim().length > 0;
         const hasEntries = structuredEntries.length > 0;
@@ -995,7 +1046,7 @@
             el.body.classList.remove('recording-mode');
             el.recordContent.readOnly = false;
             el.btnStartRecord.disabled = false;
-            el.editorHint.textContent = '工作紀錄整理文本（非錄音狀態可自由編輯）';
+            el.editorHint.textContent = '工作紀錄整理文本（可自由編輯）';
             break;
 
           case STATES.RECORDING:
@@ -1097,9 +1148,6 @@
         });
       }
 
-      // ==========================================
-      // 8. 螢幕保持喚醒機制
-      // ==========================================
       async function requestWakeLock() {
         if (!('wakeLock' in navigator)) {
           el.wakeLockStatus.textContent = '螢幕喚醒：瀏覽器不支援';
@@ -1132,9 +1180,6 @@
         }
       });
 
-      // ==========================================
-      // 9. 音訊錄製與獨立分段引擎
-      // ==========================================
       function detectSupportedMimeType() {
         const candidates = [
           'audio/mp4',
@@ -1338,17 +1383,13 @@
           );
         } else {
           el.btnRetryQueue.style.display = 'none';
-          setSystemState(
-            STATES.CONFIRMING,
-            '錄音已停止並完成整理，請核對文本與下方分表明細後寫入。',
-            true
-          );
+          const infoMsg = structuredEntries.length > 0
+            ? `錄音已停止並整理完成，共拆出 ${structuredEntries.length} 筆分表明細，請核對後寫入。`
+            : '錄音已停止並完成整理（若需產生下方分表卡片，可點「重新拆解至下方明細」或手動新增）。';
+          setSystemState(STATES.CONFIRMING, infoMsg, true);
         }
       }
 
-      // ==========================================
-      // 10. 滑動停止錄音手勢控制
-      // ==========================================
       let slideDragging = false;
       let slideStartX = 0;
       let slideCurrentX = 0;
@@ -1420,9 +1461,6 @@
         window.addEventListener('mouseup', onEnd);
       }
 
-      // ==========================================
-      // 11. 後端 API 佇列處理與九表合成
-      // ==========================================
       async function callGasApi(payloadObj) {
         const gasUrl = (localStorage.getItem(STORAGE_GAS_URL) || '').trim();
         const token = (localStorage.getItem(STORAGE_TOKEN) || '').trim();
@@ -1508,7 +1546,6 @@
               done: true
             });
 
-            // 將本段拆解出的分表明細加入清單
             segEntries.forEach((item) => {
               if (item && item.tableKey && TABLE_SCHEMAS[item.tableKey]) {
                 structuredEntries.push({
@@ -1554,9 +1591,6 @@
         }
       }
 
-      // ==========================================
-      // 12. 確認寫入共用資料夾九份試算表
-      // ==========================================
       async function saveToGoogleSheets() {
         const content = el.recordContent.value.trim();
         if (!content && structuredEntries.length === 0) {
@@ -1620,9 +1654,6 @@
         }
       }
 
-      // ==========================================
-      // 13. 初始化與網路狀態恢復
-      // ==========================================
       function updateNetworkIndicator() {
         if (navigator.onLine) {
           el.networkStatus.textContent = '網路：正常';
@@ -1686,6 +1717,8 @@
           el.configPanel.classList.remove('open');
           showBanner('連線設定已儲存於本機瀏覽器。', true);
         });
+
+        el.btnParseText.addEventListener('click', reparseEditorTextToEntries);
 
         el.btnAddManualEntry.addEventListener('click', () => {
           if (isRecording) return;
