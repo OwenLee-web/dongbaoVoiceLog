@@ -220,7 +220,6 @@
       pointer-events: none;
     }
 
-    /* 即時麥克風收音音量條 */
     .mic-meter-wrap {
       display: flex;
       align-items: center;
@@ -386,6 +385,7 @@
     .editor-tools {
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 8px;
     }
 
@@ -669,6 +669,7 @@
         <span id="editorHint">工作紀錄整理文本（可自由編輯）</span>
         <div class="editor-tools">
           <span id="charCount">0 字</span>
+          <button type="button" class="btn-mini danger" id="btnClearText">清空文本</button>
           <button type="button" class="btn-mini accent" id="btnParseText">重新拆解至下方明細</button>
         </div>
       </div>
@@ -704,7 +705,7 @@
 
       const SEGMENT_INTERVAL_MS = 30 * 1000;
       const HEARTBEAT_BEEP_INTERVAL_MS = 10 * 1000;
-      const RESET_HOUR_TAIPEI = 18; // 每日下午 18:00 自動歸零
+      const RESET_HOUR_TAIPEI = 18;
       const DB_NAME = 'DongbaoVoiceLogDB_V1_2';
       const DB_VERSION = 1;
       const STORE_SEGMENTS = 'audio_segments';
@@ -758,6 +759,7 @@
         slideThumb: document.getElementById('slideThumb'),
         editorHint: document.getElementById('editorHint'),
         charCount: document.getElementById('charCount'),
+        btnClearText: document.getElementById('btnClearText'),
         btnParseText: document.getElementById('btnParseText'),
         recordContent: document.getElementById('recordContent'),
         entriesTitle: document.getElementById('entriesTitle'),
@@ -779,13 +781,11 @@
       let clockTimerId = null;
       let wakeLockSentinel = null;
 
-      // Web Audio（心跳提示音 ＋ 即時收音音量分析）
       let audioCtx = null;
       let analyserNode = null;
       let micSourceNode = null;
       let meterAnimFrameId = null;
 
-      // 每日 18:00 週期累計時長狀態
       let dailyTimerState = {
         cycleKey: '',
         accumulatedMs: 0
@@ -805,9 +805,6 @@
       let isProcessingQueue = false;
       let draftSaveDebounce = null;
 
-      // ==========================================
-      // 時間與每日 18:00 歸零週期管理
-      // ==========================================
       function getTaipeiParts(dateObj) {
         const d = dateObj || new Date();
         const formatter = new Intl.DateTimeFormat('sv-SE', {
@@ -828,14 +825,10 @@
         return { datePart, timePart, shortDate, hourNum, full: str };
       }
 
-      /**
-       * 計算目前屬於哪一個「18:00 班別週期」（前一日 18:00 ~ 當日 17:59:59 為同一週期）
-       */
       function getCurrent18CycleKey(nowDate) {
         const d = nowDate || new Date();
         const parts = getTaipeiParts(d);
         if (parts.hourNum >= RESET_HOUR_TAIPEI) {
-          // 18:00 之後歸入「隔日 18:00 截止」的新週期
           const nextDay = new Date(d.getTime() + 24 * 60 * 60 * 1000);
           return getTaipeiParts(nextDay).datePart + '_18:00';
         }
@@ -881,7 +874,6 @@
         const nowMs = Date.now();
         const latestCycleKey = getCurrent18CycleKey(new Date(nowMs));
 
-        // 檢查是否剛好跨過下午 18:00，若跨過則自動歸零
         if (dailyTimerState.cycleKey !== latestCycleKey) {
           dailyTimerState.cycleKey = latestCycleKey;
           dailyTimerState.accumulatedMs = 0;
@@ -914,9 +906,6 @@
         }
       }
 
-      // ==========================================
-      // 錄音心跳提示音 ＋ 即時收音音量計（VU Meter）
-      // ==========================================
       function unlockAudioContext() {
         try {
           const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -1042,9 +1031,6 @@
         });
       }
 
-      // ==========================================
-      // IndexedDB 本機音訊與草稿暫存
-      // ==========================================
       function initDB() {
         return new Promise((resolve, reject) => {
           const req = indexedDB.open(DB_NAME, DB_VERSION);
@@ -1136,9 +1122,6 @@
         }, 400);
       }
 
-      // ==========================================
-      // 結構化分表明細預覽與編輯渲染
-      // ==========================================
       function initManualTableSelector() {
         el.manualTableSelect.innerHTML = '';
         Object.keys(TABLE_SCHEMAS).forEach((key) => {
@@ -1247,6 +1230,18 @@
         });
       }
 
+      /**
+       * 一鍵清空上方工作紀錄文本區塊
+       */
+      async function clearEditorText() {
+        if (isRecording) return;
+        el.recordContent.value = '';
+        segmentResults.clear();
+        updateCharCount();
+        await persistDraftNow();
+        showBanner('已清空上方工作紀錄文本。', true);
+      }
+
       async function reparseEditorTextToEntries() {
         const text = el.recordContent.value.trim();
         if (!text) {
@@ -1296,9 +1291,6 @@
         }
       }
 
-      // ==========================================
-      // UI 狀態機與全頁防誤觸控制
-      // ==========================================
       function refreshSaveButtonState() {
         const hasText = el.recordContent.value.trim().length > 0;
         const hasEntries = structuredEntries.length > 0;
@@ -1453,9 +1445,6 @@
         }
       });
 
-      // ==========================================
-      // iOS / iPadOS 相容音訊錄製與 30 秒分段引擎
-      // ==========================================
       function detectSupportedMimeType() {
         const candidates = [
           'audio/mp4',
@@ -1567,7 +1556,6 @@
           const actualMime = (activeRecorder && activeRecorder.mimeType) || selectedMimeType || 'audio/mp4';
           const blob = new Blob(chunks, { type: actualMime });
 
-          // 先排程下一段錄音，確保 iPadOS Safari 音訊管線不斷流
           if (isRecording && mediaStream && mediaStream.active) {
             startNextSegmentRecorder();
           }
@@ -1587,7 +1575,6 @@
           }
         };
 
-        // 傳入 timeslice=1000（每秒收集一次資料塊），解決 iPadOS Safari 連續分段產生空音訊包的問題
         activeRecorder.start(1000);
 
         clearTimeout(segmentTimerId);
@@ -1681,9 +1668,6 @@
         }
       }
 
-      // ==========================================
-      // 滑動停止錄音手勢控制
-      // ==========================================
       let slideDragging = false;
       let slideStartX = 0;
       let slideCurrentX = 0;
@@ -1755,9 +1739,6 @@
         window.addEventListener('mouseup', onEnd);
       }
 
-      // ==========================================
-      // 後端 API 佇列處理與九表合成
-      // ==========================================
       async function callGasApi(payloadObj) {
         const gasUrl = (localStorage.getItem(STORAGE_GAS_URL) || '').trim();
         const token = (localStorage.getItem(STORAGE_TOKEN) || '').trim();
@@ -1888,9 +1869,6 @@
         }
       }
 
-      // ==========================================
-      // 確認寫入共用資料夾九份試算表
-      // ==========================================
       async function saveToGoogleSheets() {
         const content = el.recordContent.value.trim();
         if (!content && structuredEntries.length === 0) {
@@ -1999,7 +1977,6 @@
         initManualTableSelector();
         loadDailyTimerState();
 
-        // 即使在待機中，每 10 秒也檢查一次是否跨過 18:00 以自動歸零顯示
         setInterval(updateRunningClock, 10000);
 
         const savedUrl = localStorage.getItem(STORAGE_GAS_URL) || '';
@@ -2021,6 +1998,7 @@
         });
 
         el.btnResetTimer.addEventListener('click', manualResetTimer);
+        el.btnClearText.addEventListener('click', clearEditorText);
         el.btnParseText.addEventListener('click', reparseEditorTextToEntries);
 
         el.btnAddManualEntry.addEventListener('click', () => {
